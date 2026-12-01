@@ -1,5 +1,4 @@
-
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { UserRole } from "../../types/auth";
 
 interface SidebarProps {
@@ -89,7 +88,6 @@ function NavIcon({ name }: { name: string }) {
         </svg>
       );
 
-
     default:
       return null;
   }
@@ -97,12 +95,7 @@ function NavIcon({ name }: { name: string }) {
 
 function CloseIcon() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      className="size-5"
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 24 24" fill="none" className="size-5" aria-hidden="true">
       <path
         d="m6 6 12 12M18 6 6 18"
         stroke="currentColor"
@@ -145,6 +138,8 @@ function getRoleLabel(role: UserRole) {
   }
 }
 
+const MOBILE_BREAKPOINT = 768;
+
 export default function Sidebar({
   role,
   activePage,
@@ -152,12 +147,20 @@ export default function Sidebar({
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
 
   const navigation = navigationByRole[role];
 
-  // Open the drawer when the Topbar hamburger is pressed.
+  const asideRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
+
   useEffect(() => {
-    const openMobileMenu = () => setMobileOpen(true);
+    function openMobileMenu() {
+      setMobileOpen(true);
+    }
 
     window.addEventListener("helpdesk:open-mobile-sidebar", openMobileMenu);
 
@@ -169,221 +172,260 @@ export default function Sidebar({
     };
   }, []);
 
-  // Prevent the page behind the drawer from scrolling.
   useEffect(() => {
-    if (!mobileOpen) return;
+    if (typeof window === "undefined") return;
+
+    const query = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
+
+    const update = () => {
+      setIsMobile(query.matches);
+      if (!query.matches) setMobileOpen(false);
+    };
+
+    update();
+    query.addEventListener("change", update);
+
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!isMobile || !mobileOpen) return;
+
+    previouslyFocusedRef.current = document.activeElement as HTMLElement;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [mobileOpen]);
+    const aside = asideRef.current;
+    aside?.removeAttribute("inert");
 
-  // Close the drawer with Escape.
-  useEffect(() => {
-    const handleEscape = (event: KeyboardEvent) => {
+    const focusTimer = window.setTimeout(() => {
+      closeButtonRef.current?.focus();
+    }, 0);
+
+    function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setMobileOpen(false);
+        event.preventDefault();
+        closeMobile();
+        return;
       }
-    };
 
-    window.addEventListener("keydown", handleEscape);
+      if (event.key !== "Tab" || !aside) return;
+
+      const focusable = aside.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
 
     return () => {
-      window.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
+      window.clearTimeout(focusTimer);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
 
-  // Close the mobile drawer when entering desktop size.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      const el = asideRef.current;
+      if (el && window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`).matches) {
+        el.setAttribute("inert", "");
+      }
+
+      previouslyFocusedRef.current?.focus?.();
+    };
+  }, [isMobile, mobileOpen, closeMobile]);
+
   useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth >= 768) {
-        setMobileOpen(false);
-      }
-    };
-
-    window.addEventListener("resize", handleResize);
-
-    return () => {
-      window.removeEventListener("resize", handleResize);
-    };
-  }, []);
+    if (!isMobile && asideRef.current) {
+      asideRef.current.removeAttribute("inert");
+    }
+  }, [isMobile]);
 
   function navigateTo(page: string) {
     onNavigate(page);
     setMobileOpen(false);
   }
 
+  const asideStates = isMobile
+    ? mobileOpen
+      ? "translate-x-0 shadow-2xl"
+      : "-translate-x-full"
+    : "translate-x-0";
 
   return (
     <>
-      {/* Mobile backdrop */}
       <div
         aria-hidden="true"
-        onClick={() => setMobileOpen(false)}
-        className={`fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200 md:hidden ${
+        onClick={closeMobile}
+        className={`fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[2px] transition-opacity duration-200 md:hidden ${
           mobileOpen
             ? "visible opacity-100"
             : "invisible pointer-events-none opacity-0"
         }`}
       />
 
-      {/* Sidebar */}
       <aside
+        ref={asideRef}
         id="helpdesk-sidebar"
+        role={isMobile ? "dialog" : undefined}
+        aria-modal={isMobile && mobileOpen ? true : undefined}
         aria-label="Sidebar navigation"
         className={[
-          "fixed inset-y-0 left-0 z-50 flex h-dvh max-h-dvh shrink-0 flex-col overflow-visible border-r border-(--color-border) bg-(--color-surface) text-(--color-text)",
+          "group/sidebar fixed inset-y-0 left-0 z-50 flex h-dvh max-h-dvh shrink-0 flex-col overflow-visible border-r border-(--color-border) bg-(--color-surface) text-(--color-text)",
           "w-[min(18rem,85vw)]",
-          "transition-[transform,width] duration-200 ease-in-out",
+          "transition-[transform,width] duration-200 ease-out",
           "md:sticky md:top-0 md:z-20 md:h-screen md:max-h-screen md:shadow-none",
-          mobileOpen
-            ? "translate-x-0 shadow-2xl"
-            : "-translate-x-full md:translate-x-0",
+          asideStates,
           collapsed ? "md:w-19" : "md:w-60",
         ].join(" ")}
       >
-        
-{/* Brand header */}
-<div
-  className={[
-    "flex h-14 shrink-0 items-center justify-between gap-3 border-b border-(--color-border) px-4",
-    collapsed ? "md:justify-center md:px-2" : "",
-  ].join(" ")}
->
-  <button
-    type="button"
-    onClick={() => navigateTo("overview")}
-    aria-label="Go to Sunic Support overview"
-    title={collapsed ? "Sunic Support - Overview" : undefined}
-    className={[
-      "flex min-w-0 items-center gap-3 rounded-lg text-left outline-none transition-opacity hover:opacity-80",
-      "focus-visible:ring-2 focus-visible:ring-(--color-accent) focus-visible:ring-offset-2",
-      collapsed ? "md:justify-center" : "",
-    ].join(" ")}
-  >
-    <div
-      className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-(--color-accent) text-white shadow-sm"
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 24 24" fill="none" className="size-5">
-        <path
-          d="M12 3.5 20 7.5V12.5C20 17 16.6 20 12 21C7.4 20 4 17 4 12.5V7.5L12 3.5Z"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinejoin="round"
-        />
-        <path
-          d="m8.5 12 2.3 2.3 4.8-5"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </div>
+        <div
+          className={[
+            "flex h-14 shrink-0 items-center justify-between gap-3 border-b border-(--color-border) px-4",
+            collapsed ? "md:justify-center md:px-2" : "",
+          ].join(" ")}
+        >
+          <button
+            type="button"
+            onClick={() => navigateTo("overview")}
+            aria-label="Go to Sunic Support overview"
+            title={collapsed ? "Sunic Support — Overview" : undefined}
+            className={[
+              "flex min-w-0 items-center gap-3 rounded-lg text-left outline-none transition-opacity hover:opacity-90",
+              focusRing,
+              collapsed ? "md:justify-center" : "",
+            ].join(" ")}
+          >
+            <div
+              className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-(--color-accent) text-white shadow-sm ring-1 ring-black/5"
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 24 24" fill="none" className="size-5">
+                <path
+                  d="M12 3.5 20 7.5V12.5C20 17 16.6 20 12 21C7.4 20 4 17 4 12.5V7.5L12 3.5Z"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="m8.5 12 2.3 2.3 4.8-5"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
 
-    <div className={collapsed ? "md:hidden" : "min-w-0"}>
-      <p className="truncate text-sm font-bold tracking-tight">
-        Sunic
-      </p>
-      <p className="truncate text-[11px] text-(--color-text-secondary)">
-        Support
-      </p>
-    </div>
-  </button>
+            <div className={collapsed ? "md:hidden" : "min-w-0"}>
+              <p className="truncate text-sm font-bold tracking-tight">Sunic</p>
+              <p className="truncate text-[11px] text-(--color-text-secondary)">
+                Support
+              </p>
+            </div>
+          </button>
 
-  <button
-    type="button"
-    onClick={() => setMobileOpen(false)}
-    aria-label="Close navigation menu"
-    className={`flex size-9 shrink-0 items-center justify-center rounded-lg text-(--color-text-secondary) transition hover:bg-(--color-surface-secondary) hover:text-(--color-text) md:hidden ${focusRing}`}
-  >
-    <CloseIcon />
-  </button>
-</div>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            onClick={closeMobile}
+            aria-label="Close navigation menu"
+            className={`flex size-9 shrink-0 items-center justify-center rounded-lg text-(--color-text-secondary) transition hover:bg-(--color-surface-secondary) hover:text-(--color-text) md:hidden ${focusRing}`}
+          >
+            <CloseIcon />
+          </button>
+        </div>
 
-
-        {/* Navigation */}
         <nav
           aria-label="Main navigation"
           className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-5"
         >
           <div
-            className={`mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-(--color-text-secondary) ${
+            className={`mb-1 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-(--color-text-secondary) ${
               collapsed ? "md:hidden" : ""
             }`}
           >
             Workspace
           </div>
 
-          {navigation.map((item) => {
-            const isActive = activePage === item.id;
+          <ul className="flex flex-col gap-0.5">
+            {navigation.map((item) => {
+              const isActive = activePage === item.id;
 
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateTo(item.id)}
-                aria-current={isActive ? "page" : undefined}
-                title={collapsed ? item.label : undefined}
-                className={[
-                  "group relative flex min-h-11 w-full shrink-0 items-center rounded-xl text-left text-[13px] font-medium transition-all duration-150",
-                  focusRing,
-                  collapsed ? "md:justify-center md:px-0" : "gap-3 px-3",
-                  isActive
-                    ? "bg-(--color-accent-soft) text-(--color-accent)"
-                    : "text-(--color-text-secondary) hover:bg-(--color-surface-secondary) hover:text-(--color-text)",
-                ].join(" ")}
-              >
-                {isActive && (
-                  <span className="absolute top-2.5 bottom-2.5 left-0 w-0.75 rounded-full bg-(--color-accent)" />
-                )}
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo(item.id)}
+                    aria-current={isActive ? "page" : undefined}
+                    title={collapsed ? item.label : undefined}
+                    className={[
+                      "group relative flex min-h-10 w-full shrink-0 items-center rounded-xl text-left text-sm font-medium transition-colors",
+                      focusRing,
+                      collapsed ? "md:justify-center md:px-0" : "gap-3 px-3",
+                      isActive
+                        ? "bg-(--color-accent-soft) text-(--color-accent)"
+                        : "text-(--color-text-secondary) hover:bg-(--color-surface-secondary) hover:text-(--color-text)",
+                    ].join(" ")}
+                  >
+                    {isActive && (
+                      <span
+                        className="absolute top-2 bottom-2 left-0 w-0.75 rounded-full bg-(--color-accent)"
+                        aria-hidden="true"
+                      />
+                    )}
 
-                <NavIcon name={item.icon} />
+                    <NavIcon name={item.icon} />
 
-                <span className={collapsed ? "md:hidden" : ""}>
-                  {item.label}
-                </span>
-
-                {isActive && !collapsed && (
-                  <span className="ml-auto size-1.5 rounded-full bg-(--color-accent)" />
-                )}
-              </button>
-            );
-          })}
+                    <span className={`truncate ${collapsed ? "md:hidden" : ""}`}>
+                      {item.label}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </nav>
 
-        {/* Bottom section */}
         <div className="shrink-0 border-t border-(--color-border) p-3">
           <div
-            className={`mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-(--color-text-secondary) ${
-              collapsed ? "md:hidden" : ""
-            }`}
+            className={[
+              "flex items-center gap-2 rounded-xl bg-(--color-bg) px-3 py-2",
+              collapsed ? "md:justify-center md:px-0" : "",
+            ].join(" ")}
           >
-            Account
-          </div>
-
-          <div
-            className={`mb-2 flex items-center gap-2 rounded-xl bg-(--color-bg) px-3 py-2 ${
-              collapsed ? "md:hidden" : ""
-            }`}
-          >
-            <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
-            <span className="truncate text-[11px] font-medium text-(--color-text-secondary)">
+            <span
+              className="size-2 shrink-0 rounded-full bg-(--color-success)"
+              aria-hidden="true"
+            />
+            <span
+              className={`truncate text-[11px] font-medium text-(--color-text-secondary) ${
+                collapsed ? "md:hidden" : ""
+              }`}
+            >
               {getRoleLabel(role)}
             </span>
           </div>
-
         </div>
 
-        {/* Desktop collapse toggle */}
         <button
           type="button"
           onClick={() => setCollapsed((current) => !current)}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
+          aria-controls="helpdesk-sidebar"
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           className={`absolute top-1/2 -right-3 z-30 hidden size-7 -translate-y-1/2 items-center justify-center rounded-full border border-(--color-border) bg-(--color-surface) text-(--color-text-secondary) shadow-sm transition hover:scale-105 hover:text-(--color-text) md:flex ${focusRing}`}
         >

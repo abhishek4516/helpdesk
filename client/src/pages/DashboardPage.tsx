@@ -53,10 +53,6 @@ interface TicketResolution {
 type Tone = "indigo" | "sky" | "amber" | "emerald" | "slate";
 type SortOrder = "newest" | "oldest";
 
-/* -------------------------------------------------------------------------- */
-/* Constants                                                                  */
-/* -------------------------------------------------------------------------- */
-
 const pageTitles: Record<string, string> = {
   overview: "Overview",
   tickets: "Tickets",
@@ -65,7 +61,6 @@ const pageTitles: Record<string, string> = {
   departments: "Departments",
 };
 
-// Full class strings are listed so Tailwind can detect them.
 const toneStyles: Record<
   Tone,
   { bg: string; text: string; soft: string; stroke: string; dot: string; badge: string }
@@ -112,11 +107,6 @@ const toneStyles: Record<
   },
 };
 
-/**
- * Single source of truth for ticket status groups.
- * The Kanban board, the status filter and the overview chart all read from
- * this list, so counts always match across the dashboard.
- */
 const statusGroups: {
   key: string;
   title: string;
@@ -157,6 +147,8 @@ const statusOptions = [
   ...statusGroups.map((group) => ({ value: group.key, label: group.title })),
 ];
 
+const assignableStatuses = ["open", "assigned", "in_progress", "reopened"];
+
 function toneForStatus(status: string): Tone {
   return (
     statusGroups.find((group) => group.statuses.includes(status))?.tone ??
@@ -182,14 +174,12 @@ const secondaryButton = `inline-flex h-10 items-center justify-center gap-1.5 ro
 
 const linkButton = `rounded text-sm font-medium text-(--color-accent) transition hover:opacity-80 ${focusRing}`;
 
-// text-base on mobile prevents iOS zoom-on-focus
 const fieldClass =
   "h-10 w-full rounded-xl border border-(--color-border) bg-(--color-surface) px-3 text-base text-(--color-text) outline-none transition placeholder:text-(--color-text-secondary) focus:border-(--color-accent) disabled:opacity-60 sm:text-sm";
 
 const compactSelectClass =
   "h-9 rounded-xl border border-(--color-border) bg-(--color-surface) px-2.5 text-base text-(--color-text) outline-none focus:border-(--color-accent) sm:text-xs";
 
-// text-base on mobile prevents iOS zoom-on-focus
 const textareaClass =
   "w-full rounded-xl border border-(--color-border) bg-(--color-surface) p-3 text-base text-(--color-text) outline-none transition placeholder:text-(--color-text-secondary) focus:border-(--color-accent) disabled:opacity-60 sm:text-sm";
 
@@ -198,10 +188,6 @@ const cardClass =
 
 const chipClass =
   "flex size-9 shrink-0 items-center justify-center rounded-xl bg-(--color-accent-soft) text-(--color-accent)";
-
-/* -------------------------------------------------------------------------- */
-/* Helpers                                                                    */
-/* -------------------------------------------------------------------------- */
 
 function formatDate(date: string) {
   const parsedDate = new Date(date);
@@ -304,10 +290,6 @@ function readLifecycleEvent(event: TicketLifecycleEvent, index: number) {
     dateLabel: formatDateTime(timestamp),
   };
 }
-
-/* -------------------------------------------------------------------------- */
-/* Small presentational components                                            */
-/* -------------------------------------------------------------------------- */
 
 const iconPaths = {
   search: (
@@ -654,7 +636,7 @@ function KanbanBoard({
             <section
               key={column.key}
               aria-label={`${column.title} tickets`}
-              className="w-[78vw] max-w-xs min-w-0 shrink-0 snap-start space-y-3 lg:w-auto lg:max-w-none"
+              className="flex w-[78vw] max-w-xs min-w-0 shrink-0 snap-start flex-col space-y-3 lg:w-auto lg:max-w-none"
             >
               <ColumnHeader
                 title={column.title}
@@ -663,51 +645,53 @@ function KanbanBoard({
                 onAdd={column.key === "new" ? onCreate : undefined}
               />
 
-              {columnTickets.map((ticket) => (
-                <button
-                  key={ticket.id}
-                  type="button"
-                  onClick={() => onOpen(ticket)}
-                  className={`block w-full p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${cardClass} ${focusRing}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <StatusBadge status={ticket.status} />
-                    <span className="shrink-0 text-[11px] text-(--color-text-secondary)">
-                      {formatDate(ticket.createdAt)}
-                    </span>
-                  </div>
-
-                  <p className="mt-3 line-clamp-2 text-sm leading-5 font-semibold text-(--color-text)">
-                    {ticket.title}
-                  </p>
-
-                  {ticket.description && (
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-(--color-text-secondary)">
-                      {ticket.description}
-                    </p>
-                  )}
-
-                  <div className="mt-4 flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Avatar name={ticket.requesterName || ""} />
-                      {showRequester && (
-                        <span className="truncate text-xs text-(--color-text-secondary)">
-                          {ticket.requesterName || "Unavailable"}
-                        </span>
-                      )}
+              <div className="max-h-[calc(100vh-320px)] space-y-3 overflow-y-auto pr-1">
+                {columnTickets.map((ticket) => (
+                  <button
+                    key={ticket.id}
+                    type="button"
+                    onClick={() => onOpen(ticket)}
+                    className={`block w-full p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${cardClass} ${focusRing}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <StatusBadge status={ticket.status} />
+                      <span className="shrink-0 text-[11px] text-(--color-text-secondary)">
+                        {formatDate(ticket.createdAt)}
+                      </span>
                     </div>
-                    <span className="max-w-32 shrink-0 truncate text-xs text-(--color-text-secondary)">
-                      {ticket.departmentName || "Unassigned"}
-                    </span>
-                  </div>
-                </button>
-              ))}
 
-              {columnTickets.length === 0 && (
-                <p className="rounded-2xl border border-dashed border-(--color-border) px-3 py-8 text-center text-xs text-(--color-text-secondary)">
-                  No tickets
-                </p>
-              )}
+                    <p className="mt-3 line-clamp-2 text-sm leading-5 font-semibold text-(--color-text)">
+                      {ticket.title}
+                    </p>
+
+                    {ticket.description && (
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-(--color-text-secondary)">
+                        {ticket.description}
+                      </p>
+                    )}
+
+                    <div className="mt-4 flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Avatar name={ticket.requesterName || ""} />
+                        {showRequester && (
+                          <span className="truncate text-xs text-(--color-text-secondary)">
+                            {ticket.requesterName || "Unavailable"}
+                          </span>
+                        )}
+                      </div>
+                      <span className="max-w-32 shrink-0 truncate text-xs text-(--color-text-secondary)">
+                        {ticket.departmentName || "Unassigned"}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+
+                {columnTickets.length === 0 && (
+                  <p className="rounded-2xl border border-dashed border-(--color-border) px-3 py-8 text-center text-xs text-(--color-text-secondary)">
+                    No tickets
+                  </p>
+                )}
+              </div>
             </section>
           );
         })}
@@ -798,14 +782,11 @@ function DetailRow({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Page                                                                       */
-/* -------------------------------------------------------------------------- */
-
 export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
   const [activePage, setActivePage] = useState("overview");
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [ticketError, setTicketError] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
@@ -818,7 +799,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
   const [successMessage, setSuccessMessage] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [departmentFilter, setDepartmentFilter] = useState("all"); // NEW: Department Filter
+  const [departmentFilter, setDepartmentFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
   const [ticketView, setTicketView] = useState<"list" | "kanban">("kanban");
 
@@ -845,8 +826,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
   const canManageAssignments =
     user.role === "master" || user.role === "department_head";
 
-  /* ------------------------------ Data loading ----------------------------- */
-
   const loadTickets = useCallback(async () => {
     setLoadingTickets(true);
     setTicketError("");
@@ -854,6 +833,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
     try {
       const data = await getTickets();
       setTickets(data);
+      setHasLoadedOnce(true);
     } catch (error) {
       setTicketError(
         error instanceof Error ? error.message : "Unable to load tickets.",
@@ -990,12 +970,26 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
     }
   }, [loadTickets, loadAssignableEmployees, user.role]);
 
-  /* ------------------------------ Derived data ----------------------------- */
+  useEffect(() => {
+    if (!successMessage) return;
 
-  // NEW: Calculate department stats at the top level to avoid hook rule violations
+    const timer = setTimeout(() => setSuccessMessage(""), 4000);
+    return () => clearTimeout(timer);
+  }, [successMessage]);
+
   const departmentStats = useMemo(() => {
-    const map = new Map<string, { name: string; total: number; open: number; resolved: number }>();
-    
+    const map = new Map<
+      string,
+      { name: string; total: number; open: number; resolved: number }
+    >();
+
+    const activeStatuses = [
+      ...(statusGroups.find((g) => g.key === "new")?.statuses || []),
+      ...(statusGroups.find((g) => g.key === "open")?.statuses || []),
+    ];
+    const resolvedStatuses =
+      statusGroups.find((g) => g.key === "resolved")?.statuses || [];
+
     tickets.forEach((ticket) => {
       const dept = ticket.departmentName || "Unassigned";
       if (!map.has(dept)) {
@@ -1003,20 +997,18 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
       }
       const stat = map.get(dept)!;
       stat.total += 1;
-      
-      const openStatuses = statusGroups.find(g => g.key === "open")?.statuses || [];
-      const resolvedStatuses = statusGroups.find(g => g.key === "resolved")?.statuses || [];
-      
-      if (openStatuses.includes(ticket.status)) stat.open += 1;
+
+      if (activeStatuses.includes(ticket.status)) stat.open += 1;
       if (resolvedStatuses.includes(ticket.status)) stat.resolved += 1;
     });
 
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [tickets]);
 
-  // Get unique departments for the filter dropdown
   const uniqueDepartments = useMemo(() => {
-    return Array.from(new Set(tickets.map(t => t.departmentName || "Unassigned"))).sort();
+    return Array.from(
+      new Set(tickets.map((t) => t.departmentName || "Unassigned")),
+    ).sort();
   }, [tickets]);
 
   const filteredTickets = useMemo(() => {
@@ -1038,9 +1030,8 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
         statusFilter === "all" ||
         Boolean(activeGroup?.statuses.includes(ticket.status));
 
-      // NEW: Department filter matching
-      const matchesDepartment = 
-        departmentFilter === "all" || 
+      const matchesDepartment =
+        departmentFilter === "all" ||
         (ticket.departmentName || "Unassigned") === departmentFilter;
 
       return matchesSearch && matchesStatus && matchesDepartment;
@@ -1054,13 +1045,13 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
     return [...matches].sort((a, b) =>
       sortOrder === "newest" ? time(b) - time(a) : time(a) - time(b),
     );
-  }, [tickets, searchQuery, statusFilter, sortOrder, departmentFilter]); // Added departmentFilter
+  }, [tickets, searchQuery, statusFilter, sortOrder, departmentFilter]);
 
-  // UPDATED: Include departmentFilter in hasFilters
-  const hasFilters = Boolean(searchQuery.trim()) || statusFilter !== "all" || departmentFilter !== "all";
+  const hasFilters =
+    Boolean(searchQuery.trim()) ||
+    statusFilter !== "all" ||
+    departmentFilter !== "all";
   const showRequester = user.role !== "employee";
-
-  /* -------------------------------- Actions -------------------------------- */
 
   function startCreateTicket() {
     setSuccessMessage("");
@@ -1231,10 +1222,8 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
     }
   }
 
-  /* ------------------------------- Renderers ------------------------------- */
-
   function renderTicketList(items: Ticket[]) {
-    if (loadingTickets) {
+    if (loadingTickets && !hasLoadedOnce) {
       return (
         <LoadingRow className={`justify-center px-4 py-12 ${cardClass}`}>
           Loading tickets…
@@ -1272,7 +1261,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                   onClick={() => {
                     setSearchQuery("");
                     setStatusFilter("all");
-                    setDepartmentFilter("all"); // Clear department filter
+                    setDepartmentFilter("all");
                   }}
                   className={secondaryButton}
                 >
@@ -1326,11 +1315,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
 
   function renderTicketDetail(ticket: Ticket) {
     const assignedId = (ticket as TicketWithAssignment).assignedEmployeeId;
-
-    const assignedEmployee = assignableEmployees.find(
-      (employee) => employee.id === assignedId,
-    );
-
+    const assignedEmployee = assignableEmployees.find((e) => e.id === assignedId);
     const assignedName = (ticket as TicketWithAssignment).assignedEmployeeName;
 
     const assignedLabel = assignedName
@@ -1348,29 +1333,43 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
       (user.role === "employee" && assignedId === user.id);
 
     const canAssign =
-      canManageAssignments && ticket.status === "open" && !assignedId;
+      canManageAssignments && assignableStatuses.includes(ticket.status);
 
     const workflowTicket = ticket as TicketWithAssignment;
-    const isAssignedEmployee =
-      user.role === "employee" && assignedId === user.id;
+    const isAssignedEmployee = user.role === "employee" && assignedId === user.id;
     const isRequester = workflowTicket.requesterUserId === user.id;
 
-    const canComment = ![
-      "closed",
-      "transfer_pending",
-      "resolution_pending",
-    ].includes(ticket.status);
+    const canComment = !["closed", "transfer_pending", "resolution_pending"].includes(ticket.status);
+    const canSubmitResolution = isAssignedEmployee && ["assigned", "in_progress"].includes(ticket.status);
+    const canReviewResolution = isRequester && ticket.status === "resolution_pending" && pendingResolution?.status === "pending";
 
-    const canSubmitResolution =
-      isAssignedEmployee && ["assigned", "in_progress"].includes(ticket.status);
+    const assignButtonText = savingAssignment
+      ? assignedId ? "Reassigning…" : "Assigning…"
+      : assignedId ? "Reassign" : "Assign";
 
-    const canReviewResolution =
-      isRequester &&
-      ticket.status === "resolution_pending" &&
-      pendingResolution?.status === "pending";
+    // Combine Timeline Events and Comments into one chronological feed
+    const combinedFeed = [
+      ...lifecycleEvents.map((e, i) => {
+        const item = readLifecycleEvent(e, i);
+        const record = e as Record<string, unknown>;
+        const dateStr = String(
+          record.createdAt || record.created_at || record.eventAt || record.event_at || record.timestamp || ""
+        );
+        return {
+          type: "event" as const,
+          date: new Date(dateStr).getTime() || 0,
+          data: item,
+        };
+      }),
+      ...ticketComments.map((c) => ({
+        type: "comment" as const,
+        date: new Date(c.createdAt).getTime() || 0,
+        data: c,
+      })),
+    ].sort((a, b) => a.date - b.date);
 
     return (
-      <div className="space-y-3">
+      <div className="space-y-4 pb-12">
         <button
           type="button"
           onClick={() => setSelectedTicket(null)}
@@ -1382,464 +1381,310 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
 
         {successMessage && <Notice tone="success">{successMessage}</Notice>}
 
-        {/* Ticket header */}
-        <section className={`relative overflow-hidden ${cardClass}`}>
+        {/* Compact Header */}
+        <section className="relative overflow-hidden rounded-xl border border-(--color-border) bg-(--color-surface) shadow-sm">
           <div className="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-violet-500 via-indigo-500 to-sky-500" />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-6">
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="rounded-md bg-(--color-accent-soft) px-2.5 py-1 font-semibold text-(--color-accent-text)">
+              <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+                <span className="rounded-md bg-(--color-accent-soft) px-2 py-0.5 font-bold text-(--color-accent-text)">
                   {ticket.ticketCode}
                 </span>
                 <span className="text-(--color-text-secondary)">
-                  Created {formatDate(ticket.createdAt)}
+                  {formatDate(ticket.createdAt)}
                 </span>
+                <StatusBadge status={ticket.status} />
+                <span className="text-(--color-text-secondary)">•</span>
+                <span className="font-medium text-(--color-text)">{ticket.departmentName || "Unassigned"}</span>
               </div>
-
-              <h2 className="mt-2 text-lg font-bold tracking-tight wrap-break-word text-(--color-text) sm:text-2xl">
+              <h2 className="truncate text-xl font-bold tracking-tight text-(--color-text) sm:text-2xl">
                 {ticket.title}
               </h2>
-
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <StatusBadge status={ticket.status} />
-                <span className="inline-flex items-center gap-2 rounded-full border border-(--color-border) px-3 py-1 text-xs font-medium text-(--color-text-secondary)">
-                  <span className="size-1.5 rounded-full bg-(--color-accent)" />
-                  {ticket.departmentName || "Unassigned department"}
-                </span>
-              </div>
             </div>
 
-            {canAssign ? (
-              <div className="w-full rounded-xl border border-(--color-accent)/30 bg-(--color-accent-soft)/40 p-3 sm:w-auto sm:max-w-md sm:min-w-85">
-                <label
-                  htmlFor="assign-employee"
-                  className="mb-2 block text-xs font-semibold text-(--color-text)"
-                >
-                  Assign ticket
-                </label>
-
-                <div className="flex flex-col gap-2 sm:flex-row">
+            {canAssign && (
+              <div className="w-full rounded-lg border border-(--color-border) bg-(--color-surface-secondary) p-2 sm:w-auto sm:max-w-sm">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <select
-                    id="assign-employee"
                     value={assignmentEmployeeId}
-                    onChange={(event) => {
-                      setAssignmentEmployeeId(event.target.value);
+                    onChange={(e) => {
+                      setAssignmentEmployeeId(e.target.value);
                       setAssignmentError("");
                     }}
                     disabled={loadingEmployees || savingAssignment}
-                    className={`${fieldClass} min-w-0 flex-1`}
+                    className="h-8 min-w-0 flex-1 rounded-md border border-(--color-border) bg-(--color-surface) px-2 text-xs text-(--color-text) outline-none focus:border-(--color-accent)"
                   >
-                    <option value="">
-                      {loadingEmployees
-                        ? "Loading employees…"
-                        : "Select an employee"}
-                    </option>
-
-                    {assignableEmployees.map((employee) => (
-                      <option key={employee.id} value={employee.id}>
-                        {employee.fullName} ({employee.employeeId})
+                    <option value="">{loadingEmployees ? "Loading…" : "Select employee"}</option>
+                    {assignableEmployees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.fullName} ({emp.employeeId})
                       </option>
                     ))}
                   </select>
-
                   <button
                     type="button"
                     onClick={() => void handleAssignTicket()}
-                    disabled={
-                      !assignmentEmployeeId ||
-                      savingAssignment ||
-                      loadingEmployees
-                    }
-                    className={`${primaryButton} shrink-0`}
+                    disabled={!assignmentEmployeeId || savingAssignment || loadingEmployees || String(assignedId ?? "") === assignmentEmployeeId}
+                    className="inline-flex h-8 shrink-0 items-center justify-center rounded-md bg-(--color-accent) px-3 text-xs font-semibold text-(--color-accent-contrast) transition hover:opacity-90 disabled:opacity-50"
                   >
-                    {savingAssignment ? "Assigning…" : "Assign"}
+                    {assignButtonText}
                   </button>
                 </div>
-
-                {assignmentError && (
-                  <p
-                    role="alert"
-                    className="mt-2 text-xs text-(--color-danger-text)"
-                  >
-                    {assignmentError}
-                  </p>
-                )}
-
-                {!loadingEmployees && assignableEmployees.length === 0 && (
-                  <p className="mt-2 text-xs text-(--color-text-secondary)">
-                    No active employees are available.
-                  </p>
-                )}
+                {assignmentError && <p className="mt-1 text-[11px] text-(--color-danger-text)">{assignmentError}</p>}
               </div>
-            ) : (
-              <span className="hidden size-11 items-center justify-center rounded-xl bg-(--color-accent-soft) text-(--color-accent) sm:flex">
-                <Icon name="ticket" className="size-7" />
-              </span>
             )}
           </div>
         </section>
 
-        <div className="grid items-start gap-3 xl:h-[calc(100vh-220px)] xl:min-h-0 xl:grid-cols-[minmax(0,1.08fr)_minmax(320px,0.92fr)_280px] xl:overflow-hidden">
-          {/* Main content */}
-          <div className="contents">
-            <section
-              className={`min-w-0 ${cardClass} xl:min-h-0 xl:overflow-y-auto`}
-            >
-              <CardHeader
-                icon="activity"
-                title="Activity timeline"
-                subtitle="Complete history of this ticket"
-                action={
-                  <button
-                    type="button"
-                    onClick={() => void loadTicketLifecycle(ticket.id)}
-                    disabled={loadingLifecycle}
-                    className={`${linkButton} shrink-0 disabled:opacity-50`}
-                  >
-                    {loadingLifecycle ? "Refreshing…" : "Refresh"}
-                  </button>
-                }
-              />
+        {/* 2-Column Layout: Fixed height on desktop with internal scrolling */}
+        <div className="grid items-start gap-4 xl:h-[calc(100vh-220px)] xl:min-h-0 xl:grid-cols-[minmax(0,1fr)_340px]">
+          
+          {/* Main Column: Unified Activity Feed */}
+          <div className={`flex flex-col xl:h-full xl:min-h-0 ${cardClass}`}>
+            <CardHeader
+              icon="activity"
+              title="Activity Feed"
+              subtitle="Timeline and conversation history"
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    void loadTicketLifecycle(ticket.id);
+                    void loadTicketWorkflow(ticket.id);
+                  }}
+                  disabled={loadingLifecycle || loadingWorkflow}
+                  className={`${linkButton} shrink-0 text-xs`}
+                >
+                  {loadingLifecycle || loadingWorkflow ? "Refreshing…" : "Refresh"}
+                </button>
+              }
+            />
 
-              <div className="p-3 sm:p-4">
-                {loadingLifecycle ? (
-                  <LoadingRow>Loading activity…</LoadingRow>
-                ) : lifecycleError ? (
-                  <div role="alert" className="space-y-3 py-2">
-                    <p className="text-sm text-(--color-danger-text)">
-                      {lifecycleError}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void loadTicketLifecycle(ticket.id)}
-                      className={secondaryButton}
-                    >
-                      Try again
+            {/* Scrollable Feed Area */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              {workflowError && <Notice tone="error">{workflowError}</Notice>}
+
+              {loadingLifecycle || loadingWorkflow ? (
+                <LoadingRow>Loading activity…</LoadingRow>
+              ) : combinedFeed.length === 0 ? (
+                <p className="py-8 text-center text-sm text-(--color-text-secondary)">No activity yet.</p>
+              ) : (
+                <div className="space-y-1">
+                  {combinedFeed.map((item, i) => (
+                    <div key={i} className="relative flex gap-4">
+                      {/* Connecting Line */}
+                      <div className="flex flex-col items-center">
+                        {item.type === "event" ? (
+                           <div className="mt-1.5 size-2.5 shrink-0 rounded-full bg-(--color-text-secondary) ring-4 ring-(--color-surface)" />
+                        ) : (
+                           <Avatar name={(item.data as TicketComment).userName || "User"} />
+                        )}
+                        {i !== combinedFeed.length - 1 && (
+                          <div className="my-1 w-px flex-1 bg-(--color-border)" />
+                        )}
+                      </div>
+
+                      {/* Content */}
+                      <div className="min-w-0 flex-1 pb-4">
+                        {item.type === "event" ? (
+                          <div className="pt-0.5">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                              <p className="text-sm font-semibold text-(--color-text) capitalize">
+                                {(item.data as ReturnType<typeof readLifecycleEvent>).heading}
+                              </p>
+                              <span className="text-xs text-(--color-text-secondary)">
+                                {(item.data as ReturnType<typeof readLifecycleEvent>).dateLabel}
+                              </span>
+                            </div>
+                            {(item.data as ReturnType<typeof readLifecycleEvent>).description && (
+                              <p className="mt-0.5 text-sm text-(--color-text-secondary)">
+                                {(item.data as ReturnType<typeof readLifecycleEvent>).description}
+                              </p>
+                            )}
+                            {(item.data as ReturnType<typeof readLifecycleEvent>).actor && (
+                              <p className="mt-0.5 text-xs text-(--color-text-secondary)">
+                                by {(item.data as ReturnType<typeof readLifecycleEvent>).actor}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="pt-1">
+                            <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-sm font-semibold text-(--color-text)">
+                                  {(item.data as TicketComment).userName || "User"}
+                                </span>
+                                <span className="text-[11px] font-medium capitalize text-(--color-text-secondary)">
+                                  {String((item.data as TicketComment).userRole || "").replaceAll("_", " ")}
+                                </span>
+                              </div>
+                              <time className="text-xs text-(--color-text-secondary)">
+                                {formatDateTime((item.data as TicketComment).createdAt, "Time unavailable")}
+                              </time>
+                            </div>
+                            <div className="rounded-xl rounded-tl-sm border border-(--color-border) bg-(--color-surface-secondary) px-4 py-2.5 text-sm leading-relaxed text-(--color-text) whitespace-pre-wrap break-words">
+                              {(item.data as TicketComment).comment}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Resolution Box */}
+              {pendingResolution && (
+                <div className="mt-6 rounded-xl border border-(--color-warning-text)/20 bg-(--color-warning-bg) p-4">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-(--color-warning-text)">
+                      Submitted resolution
+                    </h4>
+                    <StatusBadge status={pendingResolution.status} />
+                  </div>
+                  <p className="text-sm leading-relaxed text-(--color-warning-text)">
+                    {pendingResolution.resolutionComment}
+                  </p>
+                  <p className="mt-2 text-xs text-(--color-warning-text)/80">
+                    Submitted by {pendingResolution.submittedByName || "Assigned employee"} on {formatDateTime(pendingResolution.createdAt)}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Forms Footer (Sticky at the bottom) */}
+            <div className="shrink-0 border-t border-(--color-border) bg-(--color-surface) p-4 sm:p-5">
+              {canComment && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (commentDraft.trim()) {
+                      void handleWorkflowAction("/comments", "POST", { comment: commentDraft.trim() }, "Comment added.");
+                    }
+                  }}
+                  className="flex gap-3"
+                >
+                  <Avatar name={user.name} large />
+                  <div className="flex-1">
+                    <textarea
+                      value={commentDraft}
+                      onChange={(e) => setCommentDraft(e.target.value)}
+                      rows={2}
+                      placeholder="Write a reply…"
+                      disabled={savingWorkflow}
+                      className={`${textareaClass} bg-(--color-surface-secondary) border-transparent focus:border-(--color-accent) focus:bg-(--color-surface)`}
+                    />
+                    <div className="mt-2 flex justify-end">
+                      <button type="submit" disabled={!commentDraft.trim() || savingWorkflow} className={`${primaryButton} h-9 px-4 text-xs`}>
+                        {savingWorkflow ? "Sending…" : "Post Reply"}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {canSubmitResolution && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (resolutionDraft.trim().length >= 5) {
+                      void handleWorkflowAction("/resolution", "POST", { resolutionComment: resolutionDraft.trim() }, "Resolution submitted.");
+                    }
+                  }}
+                  className="mt-4 border-t border-(--color-border) pt-4"
+                >
+                  <h4 className="mb-2 text-sm font-semibold text-(--color-text)">Submit Resolution</h4>
+                  <textarea
+                    value={resolutionDraft}
+                    onChange={(e) => setResolutionDraft(e.target.value)}
+                    rows={2}
+                    placeholder="Describe how the issue was resolved…"
+                    disabled={savingWorkflow}
+                    className={`${textareaClass} bg-(--color-surface-secondary) border-transparent focus:border-(--color-accent) focus:bg-(--color-surface)`}
+                  />
+                  <div className="mt-2 flex justify-end">
+                    <button type="submit" disabled={resolutionDraft.trim().length < 5 || savingWorkflow} className={`${primaryButton} h-9 px-4 text-xs`}>
+                      {savingWorkflow ? "Submitting…" : "Submit Resolution"}
                     </button>
                   </div>
-                ) : lifecycleEvents.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-(--color-border) px-4 py-10 text-center">
-                    <p className="text-sm font-medium text-(--color-text)">
-                      No activity yet
-                    </p>
-                    <p className="mt-1 text-xs text-(--color-text-secondary)">
-                      Ticket updates will appear here.
-                    </p>
-                  </div>
-                ) : (
-                  <Timeline events={lifecycleEvents} />
-                )}
-              </div>
-            </section>
+                </form>
+              )}
 
-            <section
-              className={`min-w-0 ${cardClass} xl:min-h-0 xl:overflow-y-auto`}
-            >
-              <CardHeader
-                icon="text"
-                title="Comments & resolution"
-                subtitle="Discuss the work and confirm the outcome"
-                action={
-                  <button
-                    type="button"
-                    onClick={() => void loadTicketWorkflow(ticket.id)}
-                    disabled={loadingWorkflow}
-                    className={`${linkButton} shrink-0 disabled:opacity-50`}
-                  >
-                    {loadingWorkflow ? "Refreshing…" : "Refresh"}
-                  </button>
-                }
-              />
-
-              <div className="space-y-3 p-3 sm:p-4">
-                {workflowError && <Notice tone="error">{workflowError}</Notice>}
-
-                {loadingWorkflow ? (
-                  <LoadingRow className="py-5">
-                    Loading comments and resolution…
-                  </LoadingRow>
-                ) : ticketComments.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-(--color-border) px-4 py-6 text-center text-sm text-(--color-text-secondary)">
-                    No comments yet.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {ticketComments.map((comment) => (
-                      <CommentItem key={comment.id} comment={comment} />
-                    ))}
-                  </div>
-                )}
-
-                {canComment && (
-                  <form
-                    className="space-y-2 border-t border-(--color-border) pt-3"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (commentDraft.trim()) {
-                        void handleWorkflowAction(
-                          "/comments",
-                          "POST",
-                          { comment: commentDraft.trim() },
-                          "Comment added.",
-                        );
-                      }
-                    }}
-                  >
-                    <label
-                      htmlFor="ticket-comment"
-                      className="block text-sm font-semibold text-(--color-text)"
-                    >
-                      Add a comment
-                    </label>
-                    <textarea
-                      id="ticket-comment"
-                      value={commentDraft}
-                      onChange={(event) => setCommentDraft(event.target.value)}
-                      rows={2}
-                      maxLength={10000}
-                      placeholder="Write a work update or comment…"
+              {canReviewResolution && pendingResolution && (
+                <div className="mt-4 border-t border-(--color-border) pt-4">
+                  <h4 className="mb-2 text-sm font-semibold text-(--color-text)">Review Resolution</h4>
+                  <textarea
+                    value={reviewDraft}
+                    onChange={(e) => setReviewDraft(e.target.value)}
+                    rows={2}
+                    placeholder="Add a review note (optional)…"
+                    className={`${textareaClass} bg-(--color-surface-secondary) border-transparent focus:border-(--color-accent) focus:bg-(--color-surface)`}
+                  />
+                  <div className="mt-2 flex gap-2 justify-end">
+                    <button
+                      type="button"
+                      onClick={() => void handleWorkflowAction(`/resolution/${pendingResolution.id}/review`, "PATCH", { decision: "rejected", reviewComment: reviewDraft.trim() || null }, "Resolution rejected.")}
                       disabled={savingWorkflow}
-                      className={textareaClass}
-                    />
-                    <div className="flex justify-end">
-                      <button
-                        type="submit"
-                        disabled={!commentDraft.trim() || savingWorkflow}
-                        className={`${primaryButton} w-full sm:w-auto`}
-                      >
-                        {savingWorkflow ? "Sending…" : "Add comment"}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {pendingResolution && (
-                  <div className="space-y-3 rounded-xl border border-(--color-border) p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="text-sm font-semibold text-(--color-text)">
-                        Submitted resolution
-                      </h4>
-                      <StatusBadge status={pendingResolution.status} />
-                    </div>
-                    <p className="text-sm leading-6 wrap-break-word whitespace-pre-wrap text-(--color-text-secondary)">
-                      {pendingResolution.resolutionComment}
-                    </p>
-                    <p className="text-xs text-(--color-text-secondary)">
-                      Submitted by{" "}
-                      {pendingResolution.submittedByName || "Assigned employee"}{" "}
-                      on {formatDateTime(pendingResolution.createdAt)}
-                    </p>
-                  </div>
-                )}
-
-                {canSubmitResolution && (
-                  <form
-                    className="space-y-3 border-t border-(--color-border) pt-5"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (resolutionDraft.trim().length >= 5) {
-                        void handleWorkflowAction(
-                          "/resolution",
-                          "POST",
-                          { resolutionComment: resolutionDraft.trim() },
-                          "Resolution submitted to the requester.",
-                        );
-                      }
-                    }}
-                  >
-                    <label
-                      htmlFor="ticket-resolution"
-                      className="block text-sm font-semibold text-(--color-text)"
+                      className={`${secondaryButton} h-9 px-4 text-xs`}
                     >
-                      Submit resolution
-                    </label>
-                    <textarea
-                      id="ticket-resolution"
-                      value={resolutionDraft}
-                      onChange={(event) =>
-                        setResolutionDraft(event.target.value)
-                      }
-                      rows={2}
-                      minLength={5}
-                      maxLength={10000}
-                      placeholder="Describe the work completed and how the issue was resolved…"
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleWorkflowAction(`/resolution/${pendingResolution.id}/review`, "PATCH", { decision: "approved", reviewComment: reviewDraft.trim() || null }, "Resolution approved.")}
                       disabled={savingWorkflow}
-                      className={textareaClass}
-                    />
-                    <div className="flex justify-end">
-                      <button
-                        type="submit"
-                        disabled={
-                          resolutionDraft.trim().length < 5 || savingWorkflow
-                        }
-                        className={`${primaryButton} w-full sm:w-auto`}
-                      >
-                        {savingWorkflow ? "Submitting…" : "Submit for approval"}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {canReviewResolution && pendingResolution && (
-                  <div className="space-y-3 border-t border-(--color-border) pt-5">
-                    <div>
-                      <h4 className="text-sm font-semibold text-(--color-text)">
-                        Review resolution
-                      </h4>
-                      <p className="mt-1 text-xs text-(--color-text-secondary)">
-                        Approve to close the ticket, or reject to return it to
-                        the department head for reassignment.
-                      </p>
-                    </div>
-                    <label
-                      htmlFor="resolution-review"
-                      className="block text-xs font-medium text-(--color-text-secondary)"
+                      className={`${primaryButton} h-9 px-4 text-xs`}
                     >
-                      Review note (optional)
-                    </label>
-                    <textarea
-                      id="resolution-review"
-                      value={reviewDraft}
-                      onChange={(event) => setReviewDraft(event.target.value)}
-                      rows={2}
-                      maxLength={10000}
-                      placeholder="Add a note for the employee or department head…"
-                      disabled={savingWorkflow}
-                      className={textareaClass}
-                    />
-                    <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-                      <button
-                        type="button"
-                        disabled={savingWorkflow}
-                        onClick={() =>
-                          void handleWorkflowAction(
-                            `/resolution/${pendingResolution.id}/review`,
-                            "PATCH",
-                            {
-                              decision: "rejected",
-                              reviewComment: reviewDraft.trim() || null,
-                            },
-                            "Resolution rejected. Ticket returned to the department head.",
-                          )
-                        }
-                        className={secondaryButton}
-                      >
-                        {savingWorkflow ? "Saving…" : "Reject resolution"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingWorkflow}
-                        onClick={() =>
-                          void handleWorkflowAction(
-                            `/resolution/${pendingResolution.id}/review`,
-                            "PATCH",
-                            {
-                              decision: "approved",
-                              reviewComment: reviewDraft.trim() || null,
-                            },
-                            "Resolution approved. Ticket closed.",
-                          )
-                        }
-                        className={primaryButton}
-                      >
-                        {savingWorkflow ? "Saving…" : "Approve & close"}
-                      </button>
-                    </div>
+                      Approve & Close
+                    </button>
                   </div>
-                )}
-              </div>
-            </section>
+                </div>
+              )}
+
+              {!canComment && !canSubmitResolution && !canReviewResolution && (
+                <p className="py-2 text-center text-xs text-(--color-text-secondary)">
+                  This ticket is currently closed or pending transfer. You cannot add replies right now.
+                </p>
+              )}
+            </div>
           </div>
 
-          {/* Sidebar */}
-          <aside className="min-w-0 space-y-3 xl:min-h-0 xl:overflow-y-auto">
+          {/* Sidebar: Details & Actions */}
+          <aside className="space-y-4 xl:h-full xl:min-h-0 xl:overflow-y-auto">
             <section className={`overflow-hidden ${cardClass}`}>
-              <CardHeader title="Ticket details" subtitle="Request information" />
-              <dl className="divide-y divide-(--color-border) px-4">
-                <DetailRow label="Department" icon="building">
-                  {ticket.departmentName || "Unassigned"}
-                </DetailRow>
-                <DetailRow label="Requester" icon="user">
-                  {ticket.requesterName ||
-                    (user.role === "employee" ? user.name : "Not available")}
-                </DetailRow>
-                <DetailRow label="Requester department" icon="building">
-                  {(ticket as TicketWithAssignment).requesterDepartmentName ||
-                    "Not available"}
-                </DetailRow>
-                <DetailRow label="Created" icon="calendar">
-                  {formatDate(ticket.createdAt)}
-                </DetailRow>
-                <DetailRow label="Assigned to" icon="arrow">
-                  {assignedLabel}
-                </DetailRow>
+              <CardHeader title="Ticket details" />
+              <dl className="divide-y divide-(--color-border) px-5">
+                <DetailRow label="Department" icon="building">{ticket.departmentName || "Unassigned"}</DetailRow>
+                <DetailRow label="Requester" icon="user">{ticket.requesterName || "Not available"}</DetailRow>
+                <DetailRow label="Requester dept" icon="building">{(ticket as TicketWithAssignment).requesterDepartmentName || "—"}</DetailRow>
+                <DetailRow label="Created" icon="calendar">{formatDate(ticket.createdAt)}</DetailRow>
+                <DetailRow label="Assigned to" icon="arrow">{assignedLabel}</DetailRow>
               </dl>
-              <div className="flex items-center justify-between gap-3 border-t border-(--color-border) px-4 py-3">
-                <span className="text-xs text-(--color-text-secondary)">
-                  Current status
-                </span>
-                <StatusBadge status={ticket.status} />
-              </div>
-            </section>
-
-            <details className={`${cardClass} group overflow-hidden`}>
-              <summary
-                className={`flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 ${focusRing} [&::-webkit-details-marker]:hidden`}
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className={chipClass}>
-                    <Icon name="text" className="size-4" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-(--color-text)">
-                      Description
-                    </span>
-                    <span className="mt-0.5 block text-xs text-(--color-text-secondary)">
-                      Details provided with this support request
-                    </span>
-                  </span>
-                </div>
-                <Icon
-                  name="chevron"
-                  className="size-4 shrink-0 rotate-90 text-(--color-text-secondary) transition-transform group-open:-rotate-90"
-                />
-              </summary>
-              <div className="border-t border-(--color-border) px-4 py-3">
-                <p className="text-xs leading-5 wrap-break-word whitespace-pre-wrap text-(--color-text-secondary)">
+              
+              <div className="border-t border-(--color-border) bg-(--color-surface-secondary) p-5">
+                <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-(--color-text-secondary)">Description</h4>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-(--color-text)">
                   {ticket.description || "No description provided."}
                 </p>
               </div>
-            </details>
+            </section>
 
             {canTransfer && (
-              <section className={`overflow-hidden ${cardClass}`}>
-                <div className="space-y-3 p-4">
-                  <div className="flex items-center gap-3">
-                    <span className={chipClass}>
-                      <Icon name="transfer" className="size-4.5" />
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-semibold text-(--color-text)">
-                        Ticket actions
-                      </h3>
-                      <p className="mt-0.5 text-xs text-(--color-text-secondary)">
-                        Move this ticket to another department
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTransferTicketId(ticket.id);
-                      setActivePage("transfers");
-                    }}
-                    className={`${primaryButton} w-full`}
-                  >
-                    Transfer ticket
-                  </button>
-                </div>
+              <section className={`p-5 ${cardClass}`}>
+                <h3 className="mb-1 text-sm font-semibold text-(--color-text)">Actions</h3>
+                <p className="mb-4 text-xs text-(--color-text-secondary)">Move this ticket to another department.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransferTicketId(ticket.id);
+                    setActivePage("transfers");
+                  }}
+                  className={`${secondaryButton} h-9 w-full text-xs`}
+                >
+                  <Icon name="transfer" className="size-4" />
+                  Transfer Ticket
+                </button>
               </section>
             )}
           </aside>
@@ -1905,7 +1750,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
 
         {successMessage && <Notice tone="success">{successMessage}</Notice>}
 
-        {/* Tabs and controls */}
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-(--color-border)">
           <div role="tablist" aria-label="Ticket view" className="flex gap-5">
             {(
@@ -1932,7 +1776,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                   {tab.label}
                   {active && (
                     <span className="rounded-full border border-(--color-accent) px-2 py-px text-[11px] font-semibold">
-                      {loadingTickets ? "…" : filteredTickets.length}
+                      {hasLoadedOnce ? filteredTickets.length : "…"}
                     </span>
                   )}
                 </button>
@@ -1941,7 +1785,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pb-2">
-            {/* NEW: Department Filter for Admins */}
             {user.role === "master" && (
               <select
                 value={departmentFilter}
@@ -2005,7 +1848,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
           ? "Department tickets"
           : "My tickets";
 
-    // Same groups as the board and the filter, so every count lines up.
     const groupCounts = statusGroups.map((group) => ({
       ...group,
       count: tickets.filter((ticket) => group.statuses.includes(ticket.status))
@@ -2014,7 +1856,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
 
     const total = tickets.length;
 
-    // Donut segments
     const radius = 42;
     const circumference = 2 * Math.PI * radius;
     let consumed = 0;
@@ -2046,6 +1887,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
       icon: keyof typeof iconPaths;
       tone: Tone;
       showShare: boolean;
+      filterKey: string;
     }[] = [
       {
         label: ticketLabel,
@@ -2054,6 +1896,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
         icon: "ticket",
         tone: "slate",
         showShare: false,
+        filterKey: "all",
       },
       {
         label: "New",
@@ -2062,6 +1905,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
         icon: "clock",
         tone: "indigo",
         showShare: true,
+        filterKey: "new",
       },
       {
         label: "Open",
@@ -2070,6 +1914,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
         icon: "trend",
         tone: "sky",
         showShare: true,
+        filterKey: "open",
       },
       {
         label: "Resolved",
@@ -2078,6 +1923,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
         icon: "check",
         tone: "amber",
         showShare: true,
+        filterKey: "resolved",
       },
       {
         label: "Closed",
@@ -2086,6 +1932,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
         icon: "check",
         tone: "emerald",
         showShare: true,
+        filterKey: "closed",
       },
     ];
 
@@ -2096,9 +1943,18 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
           ? "Here's what's happening in your department."
           : "Here's what's happening across your helpdesk.";
 
+    function openTicketsWithFilter(filterKey: string) {
+      setStatusFilter(filterKey);
+      setDepartmentFilter("all");
+      setSearchQuery("");
+      setSelectedTicket(null);
+      setShowCreateForm(false);
+      setActivePage("tickets");
+      setTicketView("list");
+    }
+
     return (
       <div className="space-y-6">
-        {/* Welcome */}
         <section
           className={`relative overflow-hidden bg-linear-to-br from-(--color-accent-soft) to-(--color-surface) p-5 sm:p-6 ${cardClass}`}
         >
@@ -2149,7 +2005,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
           </div>
         )}
 
-        {/* Stats */}
         <section
           aria-label="Ticket statistics"
           className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-5"
@@ -2160,9 +2015,11 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
               total > 0 ? Math.round((stat.value / total) * 100) : 0;
 
             return (
-              <div
+              <button
                 key={stat.label}
-                className={`p-5 transition hover:-translate-y-0.5 hover:shadow-md ${cardClass}`}
+                type="button"
+                onClick={() => openTicketsWithFilter(stat.filterKey)}
+                className={`p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${cardClass} ${focusRing}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -2170,7 +2027,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                       {stat.label}
                     </p>
                     <p className="mt-2 text-3xl font-bold tracking-tight text-(--color-text) tabular-nums">
-                      {loadingTickets ? "—" : stat.value}
+                      {hasLoadedOnce ? stat.value : "—"}
                     </p>
                   </div>
                   <span
@@ -2182,7 +2039,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
 
                 <p className="mt-3 text-xs text-(--color-text-secondary)">
                   {stat.description}
-                  {stat.showShare && total > 0 && !loadingTickets
+                  {stat.showShare && total > 0 && hasLoadedOnce
                     ? ` · ${share}%`
                     : ""}
                 </p>
@@ -2191,16 +2048,15 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                   <div className="mt-3 h-1 overflow-hidden rounded-full bg-(--color-surface-secondary)">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${tone.bg}`}
-                      style={{ width: loadingTickets ? "0%" : `${share}%` }}
+                      style={{ width: hasLoadedOnce ? `${share}%` : "0%" }}
                     />
                   </div>
                 )}
-              </div>
+              </button>
             );
           })}
         </section>
 
-        {/* NEW: Department Breakdown (Only for Admin/Master) */}
         {user.role === "master" && departmentStats.length > 0 && (
           <section aria-label="Department breakdown" className="space-y-3">
             <h3 className="text-sm font-semibold text-(--color-text)">
@@ -2221,7 +2077,10 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                   className={`group flex flex-col p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${cardClass} ${focusRing}`}
                 >
                   <div className="flex w-full items-center justify-between">
-                    <span className="truncate text-sm font-semibold text-(--color-text)" title={dept.name}>
+                    <span
+                      className="truncate text-sm font-semibold text-(--color-text)"
+                      title={dept.name}
+                    >
                       {dept.name}
                     </span>
                     <span className="flex size-8 items-center justify-center rounded-lg bg-(--color-surface-secondary) text-(--color-text-secondary) transition group-hover:bg-(--color-accent-soft) group-hover:text-(--color-accent)">
@@ -2230,16 +2089,28 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                   </div>
                   <div className="mt-4 flex items-center gap-4 text-xs">
                     <div>
-                      <span className="block text-(--color-text-secondary)">Total</span>
-                      <span className="text-lg font-bold text-(--color-text)">{dept.total}</span>
+                      <span className="block text-(--color-text-secondary)">
+                        Total
+                      </span>
+                      <span className="text-lg font-bold text-(--color-text)">
+                        {dept.total}
+                      </span>
                     </div>
                     <div>
-                      <span className="block text-(--color-text-secondary)">Open</span>
-                      <span className="text-lg font-bold text-sky-600">{dept.open}</span>
+                      <span className="block text-(--color-text-secondary)">
+                        Open
+                      </span>
+                      <span className="text-lg font-bold text-sky-600">
+                        {dept.open}
+                      </span>
                     </div>
                     <div>
-                      <span className="block text-(--color-text-secondary)">Resolved</span>
-                      <span className="text-lg font-bold text-amber-600">{dept.resolved}</span>
+                      <span className="block text-(--color-text-secondary)">
+                        Resolved
+                      </span>
+                      <span className="text-lg font-bold text-amber-600">
+                        {dept.resolved}
+                      </span>
                     </div>
                   </div>
                 </button>
@@ -2249,7 +2120,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
         )}
 
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,0.8fr)]">
-          {/* Recent tickets */}
           <section
             aria-labelledby="recent-tickets-heading"
             className={`min-w-0 overflow-hidden ${cardClass}`}
@@ -2282,7 +2152,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
               </button>
             </div>
 
-            {loadingTickets ? (
+            {!hasLoadedOnce ? (
               <div
                 className="space-y-4 p-5"
                 role="status"
@@ -2330,7 +2200,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
             )}
           </section>
 
-          {/* Status breakdown */}
           <section
             aria-labelledby="ticket-status-heading"
             className={`overflow-hidden ${cardClass}`}
@@ -2364,7 +2233,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                     strokeWidth="10"
                     style={{ stroke: "var(--color-surface-secondary)" }}
                   />
-                  {!loadingTickets &&
+                  {hasLoadedOnce &&
                     segments
                       .filter((segment) => segment.length > 0)
                       .map((segment) => (
@@ -2383,7 +2252,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <span className="text-2xl font-bold text-(--color-text) tabular-nums">
-                    {loadingTickets ? "—" : total}
+                    {hasLoadedOnce ? total : "—"}
                   </span>
                   <span className="text-xs text-(--color-text-secondary)">
                     Total
@@ -2405,12 +2274,12 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                     </span>
                     <span className="flex items-baseline gap-2">
                       <span className="text-xs text-(--color-text-secondary) tabular-nums">
-                        {!loadingTickets && total > 0
+                        {hasLoadedOnce && total > 0
                           ? `${Math.round((group.count / total) * 100)}%`
                           : ""}
                       </span>
                       <span className="w-6 text-right font-semibold text-(--color-text) tabular-nums">
-                        {loadingTickets ? "—" : group.count}
+                        {hasLoadedOnce ? group.count : "—"}
                       </span>
                     </span>
                   </li>
@@ -2419,49 +2288,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
             </div>
           </section>
         </div>
-
-        {/* Quick actions */}
-        <section
-          aria-label="Quick actions"
-          className="grid gap-4 sm:grid-cols-2"
-        >
-          {[
-            {
-              title: "Create a ticket",
-              description: "Raise a new support request",
-              icon: "plus" as const,
-              onClick: startCreateTicket,
-            },
-            {
-              title: "Browse tickets",
-              description: "Search and track support requests",
-              icon: "list" as const,
-              onClick: openTickets,
-            },
-          ].map((action) => (
-            <button
-              key={action.title}
-              type="button"
-              onClick={action.onClick}
-              className={`flex items-center gap-4 p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${cardClass} ${focusRing}`}
-            >
-              <span className={`${chipClass} size-11`}>
-                <Icon name={action.icon} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-(--color-text)">
-                  {action.title}
-                </span>
-                <span className="mt-0.5 block text-xs text-(--color-text-secondary)">
-                  {action.description}
-                </span>
-              </span>
-              <span className="text-(--color-text-secondary)">
-                <Icon name="arrow" className="size-4" />
-              </span>
-            </button>
-          ))}
-        </section>
       </div>
     );
   }

@@ -8,10 +8,6 @@ import {
 } from 'react'
 import type { LoggedInUser } from '../types/auth'
 
-/* ------------------------------------------------------------------ */
-/* Types                                                               */
-/* ------------------------------------------------------------------ */
-
 interface Department {
   id: number
   name: string
@@ -44,13 +40,12 @@ interface TransferRequest {
 interface TicketTransfersPageProps {
   user: LoggedInUser
   initialTicketId?: number | null
+  initialTicketCode?: string | null
+  initialTicketTitle?: string | null
+  initialTicketDepartmentId?: number | null
 }
 
 type StatusFilter = 'all' | TransferStatus
-
-/* ------------------------------------------------------------------ */
-/* Constants & helpers                                                 */
-/* ------------------------------------------------------------------ */
 
 const API_URL: string =
   (import.meta.env?.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ??
@@ -59,6 +54,7 @@ const API_URL: string =
 const MIN_REASON = 5
 const MAX_REASON = 2000
 const MAX_COMMENT = 1000
+const PAGE_SIZE = 20
 
 const FILTERS: { value: StatusFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -68,7 +64,7 @@ const FILTERS: { value: StatusFilter; label: string }[] = [
 ]
 
 const FOCUS_RING =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]'
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-accent)'
 
 function formatDate(value: string | null) {
   if (!value) return '—'
@@ -90,7 +86,6 @@ function parseTicketId(value: number | null | undefined): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null
 }
 
-/** Fetch JSON, tolerate non-JSON bodies, and throw a readable error. */
 async function api<T extends { success?: boolean; message?: string }>(
   url: string,
   fallbackError: string,
@@ -116,27 +111,20 @@ async function api<T extends { success?: boolean; message?: string }>(
   return data
 }
 
-/* ------------------------------------------------------------------ */
-/* Small presentational pieces                                         */
-/* ------------------------------------------------------------------ */
-
 const STATUS_STYLES: Record<
   TransferStatus,
-  { background: string; text: string; label: string }
+  { badgeClass: string; label: string }
 > = {
   pending: {
-    background: 'var(--color-warning-bg)',
-    text: 'var(--color-warning-text)',
+    badgeClass: 'bg-(--color-warning-bg) text-(--color-warning-text)',
     label: 'Pending',
   },
   approved: {
-    background: 'var(--color-success-bg)',
-    text: 'var(--color-success-text)',
+    badgeClass: 'bg-(--color-success-bg) text-(--color-success-text)',
     label: 'Approved',
   },
   rejected: {
-    background: 'var(--color-danger-bg)',
-    text: 'var(--color-danger-text)',
+    badgeClass: 'bg-(--color-danger-bg) text-(--color-danger-text)',
     label: 'Rejected',
   },
 }
@@ -177,8 +165,7 @@ function StatusBadge({ status }: { status: TransferStatus }) {
   const s = STATUS_STYLES[status]
   return (
     <span
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
-      style={{ backgroundColor: s.background, color: s.text }}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider ${s.badgeClass}`}
     >
       <StatusIcon status={status} />
       {s.label}
@@ -194,8 +181,20 @@ function Spinner() {
       fill="none"
       aria-hidden="true"
     >
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
-      <path d="M21 12a9 9 0 00-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeOpacity="0.25"
+        strokeWidth="3"
+      />
+      <path
+        d="M21 12a9 9 0 00-9-9"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
     </svg>
   )
 }
@@ -209,24 +208,35 @@ function Banner({
   children: React.ReactNode
   onDismiss?: () => void
 }) {
-  const bg = `var(--color-${tone}-bg)`
-  const fg = `var(--color-${tone}-text)`
+  const toneClasses = {
+    success: 'bg-(--color-success-bg) text-(--color-success-text)',
+    danger: 'bg-(--color-danger-bg) text-(--color-danger-text)',
+    warning: 'bg-(--color-warning-bg) text-(--color-warning-text)',
+  }[tone]
+
   return (
     <div
       role={tone === 'danger' ? 'alert' : 'status'}
-      className="flex items-start justify-between gap-3 rounded-lg border p-3 text-sm"
-      style={{ backgroundColor: bg, borderColor: 'var(--color-border)', color: fg }}
+      className={`flex items-start justify-between gap-3 rounded-xl p-4 text-sm shadow-sm ${toneClasses}`}
     >
-      <div className="min-w-0 break-words">{children}</div>
+      <div className="min-w-0 break-words font-medium">{children}</div>
       {onDismiss && (
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss message"
-          className={`-m-1 shrink-0 rounded p-1 ${FOCUS_RING}`}
-          style={{ color: fg }}
+          className={`-m-1 shrink-0 rounded-lg p-1 opacity-70 transition hover:opacity-100 ${FOCUS_RING}`}
         >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
             <path d="M4 4l8 8M12 4l-8 8" />
           </svg>
         </button>
@@ -235,47 +245,37 @@ function Banner({
   )
 }
 
-function DepartmentPath({ from, to }: { from: string; to: string }) {
+function EmptyState({ title, description }: { title: string; description: string }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span
-        className="rounded-md border px-2.5 py-1 font-medium"
-        style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
-      >
-        <span className="sr-only">From </span>
-        {from}
-      </span>
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="var(--color-text-secondary)"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-label="to"
-        role="img"
-      >
-        <path d="M2.5 8h11M9.5 4l4 4-4 4" />
-      </svg>
-      <span
-        className="rounded-md border px-2.5 py-1 font-medium"
-        style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
-      >
-        {to}
-      </span>
+    <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+      <div className="flex size-12 items-center justify-center rounded-2xl bg-(--color-surface-secondary) text-(--color-text-secondary)">
+        <svg
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <path d="M14 2v6h6M9 15h6M9 11h2" />
+        </svg>
+      </div>
+      <h3 className="mt-4 text-sm font-semibold text-(--color-text)">{title}</h3>
+      <p className="mt-1 max-w-sm text-sm text-(--color-text-secondary)">{description}</p>
     </div>
   )
 }
 
-/* ------------------------------------------------------------------ */
-/* Page                                                                */
-/* ------------------------------------------------------------------ */
-
 export default function TicketTransfersPage({
   user,
   initialTicketId = null,
+  initialTicketCode = null,
+  initialTicketTitle = null,
+  initialTicketDepartmentId = null,
 }: TicketTransfersPageProps) {
   const ticketId = parseTicketId(initialTicketId)
 
@@ -293,11 +293,11 @@ export default function TicketTransfersPage({
   const [message, setMessage] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
 
   const latestLoad = useRef(0)
+  const resultRef = useRef<HTMLDivElement>(null)
   const isEmployee = user.role === 'employee'
-
-  /* ---------- permissions ---------- */
 
   const canReviewRequest = useCallback(
     (request: TransferRequest) =>
@@ -306,8 +306,6 @@ export default function TicketTransfersPage({
     [user.id, user.role],
   )
   const isReviewer = user.role === 'master' || user.role === 'department_head'
-
-  /* ---------- data loading ---------- */
 
   const loadData = useCallback(async (mode: 'initial' | 'refresh' = 'refresh') => {
     const loadId = ++latestLoad.current
@@ -327,7 +325,7 @@ export default function TicketTransfersPage({
         ),
       ])
 
-      if (loadId !== latestLoad.current) return // a newer load superseded this one
+      if (loadId !== latestLoad.current) return
       setDepartments(departmentData.departments ?? [])
       setRequests(requestData.requests ?? [])
     } catch (err) {
@@ -342,22 +340,22 @@ export default function TicketTransfersPage({
   }, [])
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData('initial')
     const ref = latestLoad
     return () => {
-      ref.current += 1 // ignore in-flight responses after unmount
+      ref.current += 1
     }
   }, [loadData])
 
-  // Success messages fade out on their own.
   useEffect(() => {
     if (!message) return
     const timer = window.setTimeout(() => setMessage(''), 6000)
     return () => window.clearTimeout(timer)
   }, [message])
 
-  /* ---------- derived data ---------- */
+  useEffect(() => {
+    setPage(1)
+  }, [statusFilter, search])
 
   const visibleRequests = useMemo(
     () =>
@@ -365,11 +363,11 @@ export default function TicketTransfersPage({
         .filter(
           (r) =>
             user.role === 'master' ||
-            (user.role === 'department_head' && r.destinationHeadUserId === user.id) ||
+            (user.role === 'department_head' &&
+              r.destinationHeadUserId === user.id) ||
             r.requestedByUserId === user.id,
         )
         .sort((a, b) => {
-          // pending first, then newest first
           if (a.status === 'pending' && b.status !== 'pending') return -1
           if (b.status === 'pending' && a.status !== 'pending') return 1
           return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -399,6 +397,13 @@ export default function TicketTransfersPage({
     })
   }, [visibleRequests, statusFilter, search])
 
+  const totalPages = Math.max(1, Math.ceil(filteredRequests.length / PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
+  const pagedRequests = useMemo(
+    () => filteredRequests.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filteredRequests, safePage],
+  )
+
   const pendingForTicket = useMemo(
     () =>
       ticketId == null
@@ -406,6 +411,15 @@ export default function TicketTransfersPage({
         : requests.find((r) => r.ticketId === ticketId && r.status === 'pending'),
     [requests, ticketId],
   )
+
+  const pendingIsMine = pendingForTicket
+    ? pendingForTicket.requestedByUserId === user.id
+    : false
+
+  const destinationOptions = useMemo(() => {
+    if (initialTicketDepartmentId == null) return departments
+    return departments.filter((d) => d.id !== initialTicketDepartmentId)
+  }, [departments, initialTicketDepartmentId])
 
   const reasonLength = reason.trim().length
   const canSubmit =
@@ -415,7 +429,12 @@ export default function TicketTransfersPage({
     !submitting &&
     !pendingForTicket
 
-  /* ---------- actions ---------- */
+  const ticketLabel =
+    initialTicketCode && initialTicketTitle
+      ? `${initialTicketCode} — ${initialTicketTitle}`
+      : ticketId != null
+        ? `#${ticketId}`
+        : null
 
   async function submitRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -452,6 +471,7 @@ export default function TicketTransfersPage({
       setToDepartmentId('')
       setReason('')
       await loadData('refresh')
+      requestAnimationFrame(() => resultRef.current?.focus())
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit the request.')
     } finally {
@@ -493,48 +513,33 @@ export default function TicketTransfersPage({
         return next
       })
       await loadData('refresh')
+      requestAnimationFrame(() => resultRef.current?.focus())
     } catch (err) {
       setReviewErrors((current) => ({
         ...current,
-        [requestId]: err instanceof Error ? err.message : 'Unable to review the request.',
+        [requestId]:
+          err instanceof Error ? err.message : 'Unable to review the request.',
       }))
     } finally {
       setReviewingId(null)
     }
   }
 
-  /* ---------- render ---------- */
-
-  const inputStyle = {
-    backgroundColor: 'var(--color-bg)',
-    borderColor: 'var(--color-border)',
-    color: 'var(--color-text)',
-  } as const
-
-  const cardStyle = {
-    backgroundColor: 'var(--color-surface)',
-    borderColor: 'var(--color-border)',
-  } as const
-
-  const mutedText = { color: 'var(--color-text-secondary)' } as const
-
   return (
-    <div className="space-y-6">
-      <header>
-        <h2
-          className="text-2xl font-semibold tracking-tight"
-          style={{ color: 'var(--color-text)' }}
-        >
+    // Removed max-w-5xl to allow the page to fill the layout width
+    <div className="w-full space-y-6 pb-12">
+      <header className="flex flex-col gap-1">
+        <h2 className="text-2xl font-bold tracking-tight text-(--color-text)">
           Ticket transfers
         </h2>
-        <p className="mt-1 text-sm" style={mutedText}>
+        <p className="text-sm text-(--color-text-secondary)">
           {isEmployee
             ? 'Ask another department to take over a ticket and track your requests.'
             : 'Review requests to move tickets into your department.'}
         </p>
       </header>
 
-      <div className="space-y-3" aria-live="polite">
+      <div ref={resultRef} tabIndex={-1} className="space-y-3 outline-none" aria-live="polite">
         {message && (
           <Banner tone="success" onDismiss={() => setMessage('')}>
             {message}
@@ -547,137 +552,144 @@ export default function TicketTransfersPage({
         )}
       </div>
 
-      {/* ---------------- Request form (employees) ---------------- */}
       {isEmployee && (
-        <section className="rounded-xl border p-5 sm:p-6" style={cardStyle}>
-          <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
-            Request a transfer
-          </h3>
-
-          {ticketId == null ? (
-            <p className="mt-1 max-w-prose text-sm" style={mutedText}>
-              To request a transfer, open a ticket and choose Request transfer.
-            </p>
-          ) : (
-            <>
-              <p className="mt-1 text-sm" style={mutedText}>
-                Moving ticket #{ticketId} to another department.
+        <section className="overflow-hidden rounded-2xl border border-(--color-border) bg-(--color-surface) shadow-sm">
+          <div className="border-b border-(--color-border) bg-(--color-surface-secondary) px-6 py-4">
+            <h3 className="text-base font-semibold text-(--color-text)">
+              Request a transfer
+            </h3>
+          </div>
+          
+          <div className="p-6">
+            {ticketId == null ? (
+              <p className="text-sm text-(--color-text-secondary)">
+                To request a transfer, open a ticket and choose "Request transfer".
               </p>
-
-              {pendingForTicket && (
-                <div className="mt-4">
-                  <Banner tone="warning">
-                    Ticket #{ticketId} already has a pending request to{' '}
-                    <strong>{pendingForTicket.toDepartmentName}</strong>, submitted on{' '}
-                    {formatDate(pendingForTicket.createdAt)}. You can send another request after
-                    it has been reviewed.
-                  </Banner>
+            ) : (
+              <>
+                <div className="mb-6 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-(--color-text-secondary)">Transferring ticket:</span>
+                  <span className="inline-flex items-center rounded-md bg-(--color-accent-soft) px-2.5 py-1 font-semibold text-(--color-accent-text)">
+                    {ticketLabel}
+                  </span>
                 </div>
-              )}
 
-              <form onSubmit={submitRequest} className="mt-5 space-y-4" noValidate>
-                <fieldset disabled={submitting || !!pendingForTicket} className="space-y-4 disabled:opacity-60">
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div
-                      className="rounded-lg border px-3 py-2.5 text-sm"
-                      style={inputStyle}
-                    >
-                      <span className="block text-xs" style={mutedText}>
-                        Ticket
-                      </span>
-                      <span className="mt-1 block font-semibold">#{ticketId}</span>
-                    </div>
+                {pendingForTicket && (
+                  <div className="mb-6">
+                    <Banner tone="warning">
+                      {pendingIsMine ? (
+                        <>
+                          You already submitted a transfer request for{' '}
+                          <strong>{ticketLabel}</strong> to{' '}
+                          <strong>{pendingForTicket.toDepartmentName}</strong> on{' '}
+                          {formatDate(pendingForTicket.createdAt)}. You can submit
+                          another once it has been reviewed.
+                        </>
+                      ) : (
+                        <>
+                          This ticket already has a pending transfer request to{' '}
+                          <strong>{pendingForTicket.toDepartmentName}</strong>,
+                          submitted on {formatDate(pendingForTicket.createdAt)}.
+                          Wait until it has been reviewed before submitting again.
+                        </>
+                      )}
+                    </Banner>
+                  </div>
+                )}
 
-                    <div>
-                      <label
-                        htmlFor="transfer-department"
-                        className="block text-sm font-medium"
-                        style={{ color: 'var(--color-text)' }}
-                      >
-                        Destination department
-                      </label>
-                      <select
-                        id="transfer-department"
-                        required
-                        value={toDepartmentId}
-                        onChange={(event) => setToDepartmentId(event.target.value)}
-                        className={`mt-1.5 w-full rounded-lg border px-3 py-2.5 text-sm outline-none ${FOCUS_RING}`}
-                        style={inputStyle}
-                      >
-                        <option value="">
-                          {loading ? 'Loading departments…' : 'Select a department'}
-                        </option>
-                        {departments.map((department) => (
-                          <option key={department.id} value={department.id}>
-                            {department.name}
+                <form onSubmit={submitRequest} className="space-y-5" noValidate>
+                  <fieldset
+                    disabled={submitting || !!pendingForTicket}
+                    className="space-y-5 disabled:opacity-60"
+                  >
+                    {/* Form fields side-by-side using grid */}
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_2fr]">
+                      <div>
+                        <label
+                          htmlFor="transfer-department"
+                          className="block text-sm font-medium text-(--color-text)"
+                        >
+                          Destination department
+                        </label>
+                        <select
+                          id="transfer-department"
+                          required
+                          value={toDepartmentId}
+                          onChange={(event) => setToDepartmentId(event.target.value)}
+                          className={`mt-1.5 w-full rounded-xl border border-(--color-border) bg-(--color-surface) px-3 py-2.5 text-sm text-(--color-text) outline-none focus:border-(--color-accent) focus:ring-1 focus:ring-(--color-accent) ${FOCUS_RING}`}
+                        >
+                          <option value="">
+                            {loading ? 'Loading departments…' : 'Select a department'}
                           </option>
-                        ))}
-                      </select>
+                          {destinationOptions.map((department) => (
+                            <option key={department.id} value={department.id}>
+                              {department.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <label
+                            htmlFor="transfer-reason"
+                            className="block text-sm font-medium text-(--color-text)"
+                          >
+                            Reason for transfer
+                          </label>
+                          <span className="text-xs text-(--color-text-secondary)">
+                            {reason.length}/{MAX_REASON}
+                          </span>
+                        </div>
+                        <textarea
+                          id="transfer-reason"
+                          required
+                          minLength={MIN_REASON}
+                          maxLength={MAX_REASON}
+                          rows={3}
+                          value={reason}
+                          onChange={(event) => setReason(event.target.value)}
+                          placeholder="Explain why this ticket needs another department…"
+                          aria-describedby="transfer-reason-hint"
+                          className={`mt-1.5 w-full resize-y rounded-xl border border-(--color-border) bg-(--color-surface) px-3 py-2.5 text-sm text-(--color-text) outline-none focus:border-(--color-accent) focus:ring-1 focus:ring-(--color-accent) ${FOCUS_RING}`}
+                        />
+                        <p
+                          id="transfer-reason-hint"
+                          className="mt-1.5 text-xs text-(--color-text-secondary)"
+                        >
+                          {reasonLength > 0 && reasonLength < MIN_REASON
+                            ? `Add at least ${MIN_REASON - reasonLength} more character${MIN_REASON - reasonLength === 1 ? '' : 's'}.`
+                            : `At least ${MIN_REASON} characters.`}
+                        </p>
+                      </div>
                     </div>
-                  </div>
+                  </fieldset>
 
-                  <div>
-                    <label
-                      htmlFor="transfer-reason"
-                      className="block text-sm font-medium"
-                      style={{ color: 'var(--color-text)' }}
+                  <div className="flex justify-end pt-2">
+                    <button
+                      type="submit"
+                      disabled={!canSubmit}
+                      className={`inline-flex items-center gap-2 rounded-xl bg-(--color-accent) px-5 py-2.5 text-sm font-semibold text-(--color-accent-contrast) shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
                     >
-                      Reason for transfer
-                    </label>
-                    <textarea
-                      id="transfer-reason"
-                      required
-                      minLength={MIN_REASON}
-                      maxLength={MAX_REASON}
-                      rows={4}
-                      value={reason}
-                      onChange={(event) => setReason(event.target.value)}
-                      placeholder="Explain why this ticket needs another department…"
-                      aria-describedby="transfer-reason-hint"
-                      className={`mt-1.5 w-full resize-y rounded-lg border px-3 py-2.5 text-sm outline-none ${FOCUS_RING}`}
-                      style={inputStyle}
-                    />
-                    <p
-                      id="transfer-reason-hint"
-                      className="mt-1 flex justify-between gap-3 text-xs"
-                      style={mutedText}
-                    >
-                      <span>
-                        {reasonLength > 0 && reasonLength < MIN_REASON
-                          ? `Add at least ${MIN_REASON - reasonLength} more character${MIN_REASON - reasonLength === 1 ? '' : 's'}.`
-                          : `At least ${MIN_REASON} characters.`}
-                      </span>
-                      <span>
-                        {reason.length}/{MAX_REASON}
-                      </span>
-                    </p>
+                      {submitting && <Spinner />}
+                      {submitting ? 'Submitting…' : 'Submit transfer request'}
+                    </button>
                   </div>
-                </fieldset>
-
-                <button
-                  type="submit"
-                  disabled={!canSubmit}
-                  className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-                  style={{ backgroundColor: 'var(--color-accent)' }}
-                >
-                  {submitting && <Spinner />}
-                  {submitting ? 'Submitting…' : 'Submit transfer request'}
-                </button>
-              </form>
-            </>
-          )}
+                </form>
+              </>
+            )}
+          </div>
         </section>
       )}
 
-      {/* ---------------- Request list ---------------- */}
-      <section className="rounded-xl border p-5 sm:p-6" style={cardStyle} aria-busy={loading || refreshing}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="overflow-hidden rounded-2xl border border-(--color-border) bg-(--color-surface) shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-(--color-border) px-6 py-4">
           <div>
-            <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
+            <h3 className="text-base font-semibold text-(--color-text)">
               {isReviewer ? 'Transfer requests' : 'My transfer requests'}
             </h3>
             {isReviewer && counts.pending > 0 && (
-              <p className="mt-0.5 text-sm" style={mutedText}>
+              <p className="mt-0.5 text-sm text-(--color-text-secondary)">
                 {counts.pending} waiting for review
               </p>
             )}
@@ -686,18 +698,21 @@ export default function TicketTransfersPage({
             type="button"
             onClick={() => void loadData('refresh')}
             disabled={loading || refreshing}
-            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-50 ${FOCUS_RING}`}
-            style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
+            className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-(--color-text-secondary) transition hover:bg-(--color-surface-secondary) hover:text-(--color-text) disabled:opacity-50 ${FOCUS_RING}`}
           >
-            {(loading || refreshing) && <Spinner />}
+            {(loading || refreshing) ? <Spinner /> : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+            )}
             {loading || refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
 
-        {/* Filters */}
         {!loading && visibleRequests.length > 0 && (
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
+          <div className="flex flex-col gap-4 border-b border-(--color-border) bg-(--color-surface-secondary)/50 px-6 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1.5">
               {FILTERS.map((f) => {
                 const active = statusFilter === f.value
                 return (
@@ -706,24 +721,28 @@ export default function TicketTransfersPage({
                     type="button"
                     onClick={() => setStatusFilter(f.value)}
                     aria-pressed={active}
-                    className={`rounded-full border px-3 py-1.5 text-sm font-medium ${FOCUS_RING}`}
-                    style={
+                    className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${FOCUS_RING} ${
                       active
-                        ? {
-                            backgroundColor: 'var(--color-accent)',
-                            borderColor: 'var(--color-accent)',
-                            color: '#fff',
-                          }
-                        : { borderColor: 'var(--color-border)', color: 'var(--color-text)' }
-                    }
+                        ? 'bg-(--color-surface) text-(--color-text) shadow-sm ring-1 ring-(--color-border)'
+                        : 'text-(--color-text-secondary) hover:bg-(--color-surface) hover:text-(--color-text)'
+                    }`}
                   >
-                    {f.label} <span className={active ? 'opacity-90' : 'opacity-70'}>{counts[f.value]}</span>
+                    {f.label}{' '}
+                    <span className={active ? 'opacity-100' : 'opacity-60'}>
+                      {counts[f.value]}
+                    </span>
                   </button>
                 )
               })}
             </div>
 
-            <div className="sm:w-64">
+            <div className="relative sm:w-72">
+              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-(--color-text-secondary)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              </span>
               <label htmlFor="transfer-search" className="sr-only">
                 Search transfer requests
               </label>
@@ -732,223 +751,226 @@ export default function TicketTransfersPage({
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search ticket, person, department"
-                className={`w-full rounded-lg border px-3 py-2 text-sm outline-none ${FOCUS_RING}`}
-                style={inputStyle}
+                placeholder="Search requests..."
+                className={`w-full rounded-lg border border-(--color-border) bg-(--color-surface) py-1.5 pl-9 pr-3 text-sm text-(--color-text) outline-none focus:border-(--color-accent) focus:ring-1 focus:ring-(--color-accent) ${FOCUS_RING}`}
               />
             </div>
           </div>
         )}
 
-        {/* States */}
         {loading ? (
-          <div className="mt-4 space-y-3" role="status" aria-label="Loading transfer requests">
-            {[0, 1].map((i) => (
-              <div
-                key={i}
-                className="h-32 animate-pulse rounded-lg motion-reduce:animate-none"
-                style={{ backgroundColor: 'var(--color-bg)' }}
-              />
+          <div className="p-6 space-y-6" role="status" aria-label="Loading transfer requests">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex gap-4 animate-pulse motion-reduce:animate-none">
+                <div className="flex-1 space-y-3 py-1">
+                  <div className="h-4 w-1/3 rounded-md bg-(--color-surface-secondary)" />
+                  <div className="h-3 w-1/2 rounded-md bg-(--color-surface-secondary)" />
+                  <div className="h-12 w-full rounded-xl bg-(--color-surface-secondary) mt-4" />
+                </div>
+              </div>
             ))}
           </div>
         ) : visibleRequests.length === 0 ? (
-          <div className="py-10 text-center">
-            <p className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-              No transfer requests yet
-            </p>
-            <p className="mt-1 text-sm" style={mutedText}>
-              {isEmployee
+          <EmptyState
+            title="No transfer requests yet"
+            description={
+              isEmployee
                 ? 'Requests you submit from a ticket will show up here.'
-                : 'Requests sent to your department will show up here.'}
-            </p>
-          </div>
+                : 'Requests sent to your department will show up here.'
+            }
+          />
         ) : filteredRequests.length === 0 ? (
-          <div className="py-10 text-center">
-            <p className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-              No matching requests
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setStatusFilter('all')
-                setSearch('')
-              }}
-              className={`mt-2 rounded text-sm font-medium underline underline-offset-2 ${FOCUS_RING}`}
-              style={{ color: 'var(--color-accent)' }}
-            >
-              Clear filters
-            </button>
-          </div>
+          <EmptyState
+            title="No matching requests"
+            description="Try adjusting your search or filters."
+          />
         ) : (
-          <ul className="mt-4 space-y-4">
-            {filteredRequests.map((request) => {
-              const reviewable = canReviewRequest(request) && request.status === 'pending'
-              const isBusy = reviewingId === request.id
-              const commentId = `review-comment-${request.id}`
-              const rowError = reviewErrors[request.id]
+          <div>
+            <ul className="divide-y divide-(--color-border)">
+              {pagedRequests.map((request) => {
+                const reviewable =
+                  canReviewRequest(request) && request.status === 'pending'
+                const isBusy = reviewingId === request.id
+                const commentId = `review-comment-${request.id}`
+                const rowError = reviewErrors[request.id]
 
-              return (
-                <li key={request.id}>
-                  <article
-                    className="rounded-lg border p-4"
-                    style={{ borderColor: 'var(--color-border)' }}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold" style={{ color: 'var(--color-accent)' }}>
-                          {request.ticketCode}
-                          <span className="ml-2 font-normal" style={mutedText}>
-                            Ticket ID {request.ticketId}
+                return (
+                  <li key={request.id} className="group p-6 transition hover:bg-(--color-surface-secondary)/30">
+                    {/* Changed to a 2-column layout on large screens to fill space */}
+                    <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+                      
+                      {/* Left Column: Core Info & Reason */}
+                      <div className="flex-1 min-w-0 max-w-4xl">
+                        <div className="flex items-center gap-3 mb-1.5">
+                          <span className="text-sm font-semibold text-(--color-accent)">
+                            {request.ticketCode}
                           </span>
-                        </p>
-                        <h4
-                          className="mt-1 break-words font-semibold"
-                          style={{ color: 'var(--color-text)' }}
-                        >
+                          <StatusBadge status={request.status} />
+                        </div>
+                        <h4 className="text-lg font-semibold text-(--color-text) leading-snug">
                           {request.title}
                         </h4>
-                      </div>
-                      <StatusBadge status={request.status} />
-                    </div>
 
-                    <div className="mt-3">
-                      <DepartmentPath
-                        from={request.fromDepartmentName}
-                        to={request.toDepartmentName}
-                      />
-                    </div>
+                        <div className="mt-5 text-sm">
+                          <p className="text-xs font-medium uppercase tracking-wider text-(--color-text-secondary) mb-1.5">Reason</p>
+                          <p className="text-(--color-text) leading-relaxed whitespace-pre-wrap break-words">
+                            {request.reason}
+                          </p>
+                        </div>
 
-                    <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-                      <div className="flex gap-1.5">
-                        <dt className="font-medium" style={{ color: 'var(--color-text)' }}>
-                          Requested by:
-                        </dt>
-                        <dd style={mutedText}>{request.requestedByName}</dd>
-                      </div>
-                      <div className="flex gap-1.5">
-                        <dt className="font-medium" style={{ color: 'var(--color-text)' }}>
-                          Submitted:
-                        </dt>
-                        <dd style={mutedText}>
-                          <time dateTime={request.createdAt}>{formatDate(request.createdAt)}</time>
-                        </dd>
-                      </div>
-                    </dl>
-
-                    <div className="mt-3 rounded-lg p-3" style={{ backgroundColor: 'var(--color-bg)' }}>
-                      <p className="text-xs font-semibold" style={mutedText}>
-                        Transfer reason
-                      </p>
-                      <p
-                        className="mt-1 whitespace-pre-wrap break-words text-sm"
-                        style={{ color: 'var(--color-text)' }}
-                      >
-                        {request.reason}
-                      </p>
-                    </div>
-
-                    {request.reviewComment && (
-                      <div className="mt-3 rounded-lg p-3" style={{ backgroundColor: 'var(--color-bg)' }}>
-                        <p className="text-xs font-semibold" style={mutedText}>
-                          Review comment
-                        </p>
-                        <p
-                          className="mt-1 whitespace-pre-wrap break-words text-sm"
-                          style={{ color: 'var(--color-text)' }}
-                        >
-                          {request.reviewComment}
-                        </p>
-                      </div>
-                    )}
-
-                    {reviewable && (
-                      <div className="mt-4 space-y-3">
-                        <div>
-                          <label
-                            htmlFor={commentId}
-                            className="block text-sm font-medium"
-                            style={{ color: 'var(--color-text)' }}
-                          >
-                            Review comment
-                            <span className="ml-1 font-normal" style={mutedText}>
-                              (required to reject)
-                            </span>
-                          </label>
-                          <textarea
-                            id={commentId}
-                            rows={2}
-                            maxLength={MAX_COMMENT}
-                            value={reviewComments[request.id] ?? ''}
-                            disabled={isBusy}
-                            onChange={(event) => {
-                              const value = event.target.value
-                              setReviewComments((current) => ({ ...current, [request.id]: value }))
-                              if (rowError)
-                                setReviewErrors((current) => ({ ...current, [request.id]: '' }))
-                            }}
-                            placeholder="Add a note for the requester…"
-                            aria-invalid={rowError ? true : undefined}
-                            aria-describedby={rowError ? `${commentId}-error` : undefined}
-                            className={`mt-1.5 w-full resize-y rounded-lg border px-3 py-2 text-sm outline-none disabled:opacity-60 ${FOCUS_RING}`}
-                            style={{
-                              ...inputStyle,
-                              borderColor: rowError
-                                ? 'var(--color-danger-text)'
-                                : 'var(--color-border)',
-                            }}
-                          />
-                          {rowError && (
-                            <p
-                              id={`${commentId}-error`}
-                              role="alert"
-                              className="mt-1 text-sm"
-                              style={{ color: 'var(--color-danger-text)' }}
-                            >
-                              {rowError}
+                        {request.reviewComment && (
+                          <div className="mt-4 rounded-xl bg-(--color-surface-secondary) p-4 text-sm border border-(--color-border)">
+                            <p className="text-xs font-medium uppercase tracking-wider text-(--color-text-secondary) mb-1.5">
+                              Review note from {request.reviewedByName}
                             </p>
-                          )}
-                        </div>
+                            <p className="text-(--color-text) leading-relaxed whitespace-pre-wrap break-words">
+                              {request.reviewComment}
+                            </p>
+                          </div>
+                        )}
 
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void reviewRequest(request.id, 'approved')}
-                            disabled={reviewingId !== null}
-                            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-                            style={{ backgroundColor: 'var(--color-accent)' }}
-                          >
-                            {isBusy && <Spinner />}
-                            {isBusy ? 'Processing…' : 'Approve transfer'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void reviewRequest(request.id, 'rejected')}
-                            disabled={reviewingId !== null}
-                            className={`rounded-lg border px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-                            style={{
-                              borderColor: 'var(--color-border)',
-                              color: 'var(--color-danger-text)',
-                            }}
-                          >
-                            Reject transfer
-                          </button>
-                        </div>
+                        {request.reviewedByName && !request.reviewComment && (
+                          <p className="mt-4 text-xs text-(--color-text-secondary)">
+                            Reviewed by {request.reviewedByName} on{' '}
+                            <time dateTime={request.reviewedAt ?? undefined}>
+                              {formatDate(request.reviewedAt)}
+                            </time>
+                          </p>
+                        )}
                       </div>
-                    )}
 
-                    {request.reviewedByName && (
-                      <p className="mt-3 text-xs" style={mutedText}>
-                        Reviewed by {request.reviewedByName} on{' '}
-                        <time dateTime={request.reviewedAt ?? undefined}>
-                          {formatDate(request.reviewedAt)}
-                        </time>
-                      </p>
-                    )}
-                  </article>
-                </li>
-              )
-            })}
-          </ul>
+                      {/* Right Column: Metadata & Actions */}
+                      <div className="shrink-0 lg:w-72 flex flex-col gap-4 lg:border-l lg:border-(--color-border) lg:pl-6 pt-4 lg:pt-0 border-t border-(--color-border) lg:border-t-0">
+                        
+                        {/* Meta details */}
+                        <div className="space-y-3 text-sm">
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wider text-(--color-text-secondary) mb-0.5">Department Transfer</p>
+                            <div className="flex items-center gap-2 font-medium">
+                              <span className="text-(--color-text-secondary)">{request.fromDepartmentName}</span>
+                              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" className="text-(--color-text-secondary) opacity-50" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M2.5 8h11M9.5 4l4 4-4 4" />
+                              </svg>
+                              <span className="text-(--color-text)">{request.toDepartmentName}</span>
+                            </div>
+                          </div>
+                          
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wider text-(--color-text-secondary) mb-0.5">Requested By</p>
+                            <p className="font-medium text-(--color-text)">{request.requestedByName}</p>
+                          </div>
+
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wider text-(--color-text-secondary) mb-0.5">Date Requested</p>
+                            <p className="text-(--color-text)">
+                              <time dateTime={request.createdAt}>{formatDate(request.createdAt)}</time>
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Review Actions */}
+                        {reviewable && (
+                          <div className="mt-2 pt-4 border-t border-(--color-border)">
+                            <h5 className="text-sm font-semibold text-(--color-text) mb-2">
+                              Review Request
+                            </h5>
+                            <div className="space-y-3">
+                              <div>
+                                <label htmlFor={commentId} className="sr-only">
+                                  Review comment
+                                </label>
+                                <textarea
+                                  id={commentId}
+                                  rows={2}
+                                  maxLength={MAX_COMMENT}
+                                  value={reviewComments[request.id] ?? ''}
+                                  disabled={isBusy}
+                                  onChange={(event) => {
+                                    const value = event.target.value
+                                    setReviewComments((current) => ({
+                                      ...current,
+                                      [request.id]: value,
+                                    }))
+                                    if (rowError)
+                                      setReviewErrors((current) => ({
+                                        ...current,
+                                        [request.id]: '',
+                                      }))
+                                  }}
+                                  placeholder="Optional note..."
+                                  aria-invalid={rowError ? true : undefined}
+                                  aria-describedby={rowError ? `${commentId}-error` : undefined}
+                                  className={`w-full resize-none rounded-lg border bg-(--color-surface) px-3 py-2 text-sm text-(--color-text) outline-none focus:border-(--color-accent) disabled:opacity-60 ${FOCUS_RING} ${
+                                    rowError ? 'border-(--color-danger-text)' : 'border-(--color-border)'
+                                  }`}
+                                />
+                                {rowError && (
+                                  <p
+                                    id={`${commentId}-error`}
+                                    role="alert"
+                                    className="mt-1 text-xs text-(--color-danger-text)"
+                                  >
+                                    {rowError}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex flex-col gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => void reviewRequest(request.id, 'approved')}
+                                  disabled={reviewingId !== null}
+                                  className={`inline-flex w-full justify-center items-center gap-2 rounded-lg bg-(--color-accent) px-4 py-2 text-sm font-semibold text-(--color-accent-contrast) shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+                                >
+                                  {isBusy && <Spinner />}
+                                  {isBusy ? 'Approving…' : 'Approve'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void reviewRequest(request.id, 'rejected')}
+                                  disabled={reviewingId !== null}
+                                  className={`inline-flex w-full justify-center items-center gap-2 rounded-lg border border-(--color-border) bg-(--color-surface) px-4 py-2 text-sm font-semibold text-(--color-danger-text) shadow-sm transition hover:bg-(--color-danger-bg) disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+
+            {/* Pagination */}
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between border-t border-(--color-border) bg-(--color-surface-secondary)/30 px-6 py-4">
+                <p className="text-sm text-(--color-text-secondary)">
+                  Page {safePage} of {totalPages} · {filteredRequests.length} requests
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={safePage === 1}
+                    className={`rounded-lg border border-(--color-border) bg-(--color-surface) px-3 py-1.5 text-sm font-medium text-(--color-text) transition hover:bg-(--color-surface-secondary) disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safePage === totalPages}
+                    className={`rounded-lg border border-(--color-border) bg-(--color-surface) px-3 py-1.5 text-sm font-medium text-(--color-text) transition hover:bg-(--color-surface-secondary) disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </section>
     </div>

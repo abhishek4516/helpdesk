@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion, AnimatePresence, useMotionValue, useSpring, useTransform, animate, MotionConfig } from "motion/react";
 import Sidebar from "../components/layout/Sidebar";
 import Topbar from "../components/layout/Topbar";
 import CreateTicketForm from "../components/tickets/CreateTicketForm";
@@ -11,6 +12,7 @@ import type { LoggedInUser } from "../types/auth";
 import DepartmentsPage from "./DepartmentsPage";
 import EmployeesPage from "./EmployeesPage";
 import TicketTransfersPage from "./TicketTransfersPage";
+import { Icon, type IconName } from "../components/ui/Icon";
 
 interface DashboardPageProps {
   user: LoggedInUser;
@@ -21,7 +23,7 @@ interface AssignableEmployee {
   id: number;
   employeeId: string;
   fullName: string;
-  role: "master" | "department_head" | "employee";
+  role: "master" |  "employee";
   departmentId: number | null;
   isActive: boolean;
 }
@@ -52,6 +54,8 @@ interface TicketResolution {
 
 type Tone = "indigo" | "sky" | "amber" | "emerald" | "slate";
 type SortOrder = "newest" | "oldest";
+type QuickFilter = "all" | "mine" | "unassigned" | "review";
+type ActionKey = "assign" | "comment" | "resolution" | "review" | null;
 
 const pageTitles: Record<string, string> = {
   overview: "Overview",
@@ -107,17 +111,12 @@ const toneStyles: Record<
   },
 };
 
-const statusGroups: {
-  key: string;
-  title: string;
-  tone: Tone;
-  statuses: string[];
-}[] = [
-  { key: "new", title: "New", tone: "indigo", statuses: ["open"] },
+const statusGroups = [
+  { key: "new", title: "New", tone: "indigo" as Tone, statuses: ["open"] },
   {
     key: "open",
     title: "Open",
-    tone: "sky",
+    tone: "sky" as Tone,
     statuses: [
       "assigned",
       "in_progress",
@@ -131,7 +130,7 @@ const statusGroups: {
   {
     key: "resolved",
     title: "Resolved",
-    tone: "amber",
+    tone: "amber" as Tone,
     statuses: [
       "pending_approval",
       "resolution_submitted",
@@ -139,7 +138,7 @@ const statusGroups: {
       "resolved",
     ],
   },
-  { key: "closed", title: "Closed", tone: "emerald", statuses: ["closed"] },
+  { key: "closed", title: "Closed", tone: "emerald" as Tone, statuses: ["closed"] },
 ];
 
 const statusOptions = [
@@ -156,6 +155,27 @@ function toneForStatus(status: string): Tone {
   );
 }
 
+const focusRing =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-accent)";
+
+const primaryButton = `inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-(--color-accent) px-5 text-sm font-semibold text-white shadow-[var(--shadow-sm)] transition-all hover:-translate-y-0.5 hover:bg-(--color-accent-hover) hover:shadow-[var(--shadow-md)] active:scale-95 disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
+
+const secondaryButton = `inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-(--color-border) bg-(--color-surface) px-5 text-sm font-medium text-(--color-text) shadow-[var(--shadow-xs)] transition-all hover:-translate-y-0.5 hover:bg-(--color-surface-secondary) hover:shadow-[var(--shadow-sm)] active:scale-95 disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
+
+const linkButton = `rounded text-sm font-medium text-(--color-accent) transition hover:text-(--color-accent-hover) ${focusRing}`;
+
+const compactSelectClass =
+  "h-9 rounded-xl border border-(--color-border) bg-(--color-surface) px-2.5 text-base text-(--color-text) outline-none focus:border-(--color-accent) sm:text-xs shadow-[var(--shadow-xs)]";
+
+const textareaClass =
+  "w-full rounded-xl border border-(--color-border) bg-(--color-surface) p-3 text-base text-(--color-text) outline-none transition placeholder:text-(--color-text-secondary) focus:border-(--color-accent) disabled:opacity-60 sm:text-sm shadow-[var(--shadow-xs)]";
+
+const cardClass =
+  "rounded-2xl border border-(--color-border) bg-(--color-surface) shadow-[var(--shadow-sm)] overflow-hidden";
+
+const chipClass =
+  "flex size-9 shrink-0 items-center justify-center rounded-xl bg-(--color-accent-soft) text-(--color-accent)";
+
 const avatarColors = [
   "bg-indigo-500",
   "bg-sky-500",
@@ -165,37 +185,19 @@ const avatarColors = [
   "bg-violet-500",
 ];
 
-const focusRing =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-accent)";
-
-const primaryButton = `inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-(--color-accent) px-5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`;
-
-const secondaryButton = `inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-(--color-border) bg-(--color-surface) px-5 text-sm font-medium text-(--color-text) transition hover:bg-(--color-accent-soft) disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`;
-
-const linkButton = `rounded text-sm font-medium text-(--color-accent) transition hover:opacity-80 ${focusRing}`;
-
-const fieldClass =
-  "h-10 w-full rounded-xl border border-(--color-border) bg-(--color-surface) px-3 text-base text-(--color-text) outline-none transition placeholder:text-(--color-text-secondary) focus:border-(--color-accent) disabled:opacity-60 sm:text-sm";
-
-const compactSelectClass =
-  "h-9 rounded-xl border border-(--color-border) bg-(--color-surface) px-2.5 text-base text-(--color-text) outline-none focus:border-(--color-accent) sm:text-xs";
-
-const textareaClass =
-  "w-full rounded-xl border border-(--color-border) bg-(--color-surface) p-3 text-base text-(--color-text) outline-none transition placeholder:text-(--color-text-secondary) focus:border-(--color-accent) disabled:opacity-60 sm:text-sm";
-
-const cardClass =
-  "rounded-2xl border border-(--color-border) bg-(--color-surface) shadow-[0_2px_12px_rgba(15,23,42,0.06)]";
-
-const chipClass =
-  "flex size-9 shrink-0 items-center justify-center rounded-xl bg-(--color-accent-soft) text-(--color-accent)";
+const eventKindStyles: Record<string, { icon: IconName; tint: string }> = {
+  assign: { icon: "user", tint: "text-indigo-500" },
+  transfer: { icon: "transfer", tint: "text-sky-500" },
+  resolution: { icon: "checkCircle", tint: "text-emerald-500" },
+  review: { icon: "back", tint: "text-amber-500" },
+  create: { icon: "plus", tint: "text-indigo-500" },
+  status: { icon: "trend", tint: "text-slate-500" },
+  activity: { icon: "activity", tint: "text-slate-500" },
+};
 
 function formatDate(date: string) {
   const parsedDate = new Date(date);
-
-  if (Number.isNaN(parsedDate.getTime())) {
-    return "Date unavailable";
-  }
-
+  if (Number.isNaN(parsedDate.getTime())) return "Date unavailable";
   return parsedDate.toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
@@ -205,17 +207,34 @@ function formatDate(date: string) {
 
 function formatDateTime(value: unknown, fallback = "Time unavailable") {
   if (value == null || value === "") return fallback;
-
   const parsed = new Date(String(value));
-
   if (Number.isNaN(parsed.getTime())) return fallback;
-
   return parsed.toLocaleString("en-IN", {
     day: "numeric",
     month: "short",
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
+  });
+}
+
+function timeAgo(value: unknown, fallback = "Unknown") {
+  if (value == null || value === "") return fallback;
+  const parsed = new Date(String(value));
+  if (Number.isNaN(parsed.getTime())) return fallback;
+  const diff = Date.now() - parsed.getTime();
+  const abs = Math.abs(diff);
+  const mins = Math.floor(abs / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return parsed.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
   });
 }
 
@@ -229,171 +248,55 @@ function avatarColor(name: string) {
   return avatarColors[sum % avatarColors.length];
 }
 
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function readLifecycleEvent(event: TicketLifecycleEvent, index: number) {
   const record = event as unknown as Record<string, unknown>;
-
-  const rawType = String(
-    record.eventType ??
-      record.event_type ??
-      record.type ??
-      record.action ??
-      "activity",
-  );
-
-  const heading = String(
-    record.title ??
-      record.eventTitle ??
-      record.event_title ??
-      rawType.replaceAll("_", " "),
-  );
-
+  const rawType = String(record.eventType ?? record.event_type ?? record.type ?? record.action ?? "activity");
+  const heading = String(record.title ?? record.eventTitle ?? record.event_title ?? rawType.replaceAll("_", " "));
   const isAssignment = /assign/i.test(`${rawType} ${heading}`);
-
-  const assignedEmployeeName =
-    record.toEmployeeName ??
-    record.to_employee_name ??
-    record.assignedEmployeeName ??
-    record.assigned_employee_name;
-
+  const assignedEmployeeName = record.toEmployeeName ?? record.to_employee_name ?? record.assignedEmployeeName ?? record.assigned_employee_name;
   const rawDescription = record.description ?? record.details ?? record.message;
-
   const description = isAssignment
-    ? `Assigned to ${
-        assignedEmployeeName
-          ? String(assignedEmployeeName)
-          : "Employee name unavailable"
-      }`
+    ? `Assigned to ${assignedEmployeeName ? String(assignedEmployeeName) : "Employee name unavailable"}`
     : rawDescription;
+  const actor = record.actorName ?? record.actor_name ?? record.performedBy ?? record.performed_by ?? record.userName ?? record.user_name;
+  const timestamp = record.createdAt ?? record.created_at ?? record.eventAt ?? record.event_at ?? record.timestamp;
 
-  const actor =
-    record.actorName ??
-    record.actor_name ??
-    record.performedBy ??
-    record.performed_by ??
-    record.userName ??
-    record.user_name;
-
-  const timestamp =
-    record.createdAt ??
-    record.created_at ??
-    record.eventAt ??
-    record.event_at ??
-    record.timestamp;
+  const combined = `${rawType} ${heading}`.toLowerCase();
+  let kind = "activity";
+  if (/assign/.test(combined)) kind = "assign";
+  else if (/transfer|forward/.test(combined)) kind = "transfer";
+  else if (/resolv|approv/.test(combined)) kind = "resolution";
+  else if (/reject/.test(combined)) kind = "review";
+  else if (/creat|new/.test(combined)) kind = "create";
+  else if (/status|progress|open|close/.test(combined)) kind = "status";
 
   return {
-    key: String(
-      record.id ?? record.eventId ?? record.event_id ?? `${rawType}-${index}`,
-    ),
+    key: String(record.id ?? record.eventId ?? record.event_id ?? `${rawType}-${index}`),
     heading,
     description: description == null ? "" : String(description).trim(),
     actor: actor == null ? "" : String(actor).trim(),
     dateLabel: formatDateTime(timestamp),
+    timestamp,
+    kind,
   };
 }
 
-const iconPaths = {
-  search: (
-    <>
-      <circle cx="11" cy="11" r="6.5" />
-      <path d="m16 16 4 4" />
-    </>
-  ),
-  plus: <path d="M12 5v14M5 12h14" />,
-  ticket: (
-    <>
-      <path d="M3 9a2 2 0 0 0 0 6v2a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-2a2 2 0 0 1 0-6V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1Z" />
-      <path d="M14 6v12" strokeDasharray="2 3" />
-    </>
-  ),
-  clock: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </>
-  ),
-  trend: <path d="m4 17 5-5 4 4 7-8M15 8h5v5" />,
-  check: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="m8.5 12 2.5 2.5 4.5-5" />
-    </>
-  ),
-  user: (
-    <>
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
-    </>
-  ),
-  building: (
-    <path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M14 10h5a1 1 0 0 1 1 1v10M3 21h18M8 8h2M8 12h2M8 16h2" />
-  ),
-  calendar: (
-    <>
-      <rect x="4" y="5" width="16" height="15" rx="2" />
-      <path d="M4 10h16M9 3v4M15 3v4" />
-    </>
-  ),
-  arrow: <path d="M5 12h14m-6-6 6 6-6 6" />,
-  back: <path d="M19 12H5m6-6-6 6 6 6" />,
-  chevron: <path d="m9 6 6 6-6 6" />,
-  list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
-  transfer: <path d="M7 7h13l-4-4M17 17H4l4 4" />,
-  activity: <path d="M3 12h4l3-8 4 16 3-8h4" />,
-  text: <path d="M4 6h16M4 12h16M4 18h10" />,
-};
-
-function Icon({
-  name,
-  className = "size-5",
-}: {
-  name: keyof typeof iconPaths;
-  className?: string;
-}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {iconPaths[name]}
-    </svg>
-  );
-}
-
-function SearchIcon() {
-  return <Icon name="search" className="size-4" />;
-}
-
-function PlusIcon() {
-  return <Icon name="plus" className="size-4" />;
-}
-
 function Spinner() {
-  return (
-    <span
-      className="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent"
-      aria-hidden="true"
-    />
-  );
+  return <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />;
 }
 
-function LoadingRow({
-  children,
-  className = "py-8",
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
+function LoadingRow({ children, className = "py-8" }: { children: React.ReactNode; className?: string }) {
   return (
-    <div
-      role="status"
-      className={`flex items-center gap-3 text-sm text-(--color-text-secondary) ${className}`}
-    >
+    <div role="status" className={`flex items-center gap-3 text-sm text-(--color-text-secondary) ${className}`}>
       <Spinner />
       {children}
     </div>
@@ -402,11 +305,10 @@ function LoadingRow({
 
 function Avatar({ name, large = false }: { name: string; large?: boolean }) {
   const label = name.trim().charAt(0).toUpperCase() || "?";
-
   return (
     <span
       title={name || "Unknown"}
-      className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${
+      className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-white shadow-sm ring-2 ring-(--color-surface) ${
         large ? "size-9 text-xs" : "size-7 text-[11px]"
       } ${avatarColor(name)}`}
     >
@@ -416,37 +318,20 @@ function Avatar({ name, large = false }: { name: string; large?: boolean }) {
 }
 
 function StatusBadge({ status }: { status: string }) {
+  const tone = toneForStatus(status);
   return (
-    <span
-      className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-[11px] font-medium capitalize ${
-        toneStyles[toneForStatus(status)].badge
-      }`}
-    >
+    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium capitalize ${toneStyles[tone].badge}`}>
+      <span className={`size-1.5 rounded-full ${toneStyles[tone].dot}`} />
       {formatStatus(status)}
     </span>
   );
 }
 
-function ColumnHeader({
-  title,
-  count,
-  tone,
-  onAdd,
-}: {
-  title: string;
-  count: number;
-  tone: Tone;
-  onAdd?: () => void;
-}) {
+function ColumnHeader({ title, count, tone, onAdd }: { title: string; count: number; tone: Tone; onAdd?: () => void }) {
   const styles = toneStyles[tone];
-
   return (
-    <div
-      className={`flex items-center gap-2 rounded-full px-2 py-1.5 text-white ${styles.bg}`}
-    >
-      <span
-        className={`flex size-6 items-center justify-center rounded-full bg-white text-xs font-semibold ${styles.text}`}
-      >
+    <div className={`sticky top-0 z-10 flex items-center gap-2 rounded-xl px-3 py-2 text-white ${styles.bg} shadow-sm`}>
+      <span className={`flex size-6 items-center justify-center rounded-lg bg-white/20 text-xs font-bold`}>
         {count}
       </span>
       <h3 className="flex-1 text-sm font-semibold">{title}</h3>
@@ -455,59 +340,36 @@ function ColumnHeader({
           type="button"
           onClick={onAdd}
           aria-label="Create a ticket"
-          className="flex size-6 items-center justify-center rounded-full transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
+          className="flex size-7 items-center justify-center rounded-lg bg-white/10 transition hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-white"
         >
-          <PlusIcon />
+          <Icon name="plus" size={14} />
         </button>
       )}
     </div>
   );
 }
 
-function PageHeader({
-  title,
-  subtitle,
-  action,
-}: {
-  title: string;
-  subtitle?: string;
-  action?: React.ReactNode;
-}) {
+function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4">
+    <header className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h2 className="truncate text-2xl font-semibold tracking-tight text-(--color-text)">
-          {title}
-        </h2>
-        {subtitle && (
-          <p className="mt-1 text-sm text-(--color-text-secondary)">
-            {subtitle}
-          </p>
-        )}
+        <h2 className="display-heading truncate text-3xl text-(--color-text)">{title}</h2>
+        {subtitle && <p className="mt-1 text-sm text-(--color-text-secondary)">{subtitle}</p>}
       </div>
       {action}
     </header>
   );
 }
 
-function Notice({
-  tone,
-  children,
-}: {
-  tone: "success" | "error";
-  children: React.ReactNode;
-}) {
+function Notice({ tone, children }: { tone: "success" | "error"; children: React.ReactNode }) {
   const isSuccess = tone === "success";
-
   return (
     <div
       role={isSuccess ? "status" : "alert"}
-      className="rounded-lg border border-(--color-border) px-4 py-2.5 text-sm"
+      className="rounded-xl border border-(--color-border) px-4 py-3 text-sm shadow-sm"
       style={{
-        backgroundColor: isSuccess ? "var(--color-success-bg)" : undefined,
-        color: isSuccess
-          ? "var(--color-success-text)"
-          : "var(--color-danger-text)",
+        backgroundColor: isSuccess ? "var(--color-success-bg)" : "var(--color-danger-bg)",
+        color: isSuccess ? "var(--color-success-text)" : "var(--color-danger-text)",
       }}
     >
       {children}
@@ -515,52 +377,28 @@ function Notice({
   );
 }
 
-function EmptyState({
-  title,
-  message,
-  action,
-}: {
-  title: string;
-  message: string;
-  action?: React.ReactNode;
-}) {
+function EmptyState({ title, message, action }: { title: string; message: string; action?: React.ReactNode }) {
   return (
-    <div className="px-4 py-12 text-center">
-      <h3 className="text-sm font-medium text-(--color-text)">{title}</h3>
-      <p className="mx-auto mt-1 max-w-sm text-sm text-(--color-text-secondary)">
-        {message}
-      </p>
-      {action && <div className="mt-4">{action}</div>}
+    <div className="px-4 py-16 text-center">
+      <h3 className="text-base font-semibold text-(--color-text)">{title}</h3>
+      <p className="mx-auto mt-2 max-w-sm text-sm text-(--color-text-secondary)">{message}</p>
+      {action && <div className="mt-6">{action}</div>}
     </div>
   );
 }
 
-function CardHeader({
-  title,
-  subtitle,
-  icon,
-  action,
-}: {
-  title: string;
-  subtitle?: string;
-  icon?: keyof typeof iconPaths;
-  action?: React.ReactNode;
-}) {
+function CardHeader({ title, subtitle, icon, action }: { title: string; subtitle?: string; icon?: IconName; action?: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 border-b border-(--color-border) px-5 py-4">
       <div className="flex min-w-0 items-center gap-3">
         {icon && (
           <span className={chipClass}>
-            <Icon name={icon} className="size-4.5" />
+            <Icon name={icon} size={18} />
           </span>
         )}
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-(--color-text)">{title}</h3>
-          {subtitle && (
-            <p className="mt-0.5 truncate text-xs text-(--color-text-secondary)">
-              {subtitle}
-            </p>
-          )}
+          {subtitle && <p className="mt-0.5 truncate text-xs text-(--color-text-secondary)">{subtitle}</p>}
         </div>
       </div>
       {action}
@@ -568,128 +406,147 @@ function CardHeader({
   );
 }
 
-function TicketRow({
-  ticket,
-  showRequester,
-  onClick,
-}: {
-  ticket: Ticket;
-  showRequester: boolean;
-  onClick: () => void;
-}) {
+function AnimatedNumber({ value }: { value: number }) {
+  const mv = useMotionValue(value);
+  const spring = useSpring(mv, { stiffness: 100, damping: 20 });
+  const rounded = useTransform(spring, (v) => Math.round(v).toLocaleString());
+  const isFirst = useRef(true);
+
+  useEffect(() => {
+    if (isFirst.current) {
+      isFirst.current = false;
+      return;
+    }
+    animate(mv, value, { duration: 0.8, ease: [0.16, 1, 0.3, 1] });
+  }, [value, mv]);
+
+  return <motion.span>{rounded}</motion.span>;
+}
+
+function TicketRow({ ticket, showRequester, onClick }: { ticket: Ticket; showRequester: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={`View ticket ${ticket.ticketCode}: ${ticket.title}`}
-      className="flex w-full min-w-0 items-center gap-3 border-b border-(--color-border) px-4 py-4 text-left transition-colors last:border-b-0 hover:bg-(--color-accent-soft) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--color-accent) sm:px-5"
+      className="flex w-full min-w-0 items-center gap-3 border-b border-(--color-border) px-4 py-4 text-left transition-colors last:border-b-0 hover:bg-(--color-surface-secondary) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--color-accent) sm:px-5"
     >
       <Avatar name={ticket.requesterName || ""} large />
-
       <div className="min-w-0 flex-1">
-        <p
-          className="truncate text-sm font-semibold text-(--color-text)"
-          title={ticket.title}
-        >
+        <p className="truncate text-sm font-semibold text-(--color-text)" title={ticket.title}>
           {ticket.title}
         </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-(--color-text-secondary)">
-          <span className="font-medium text-(--color-accent)">
-            {ticket.ticketCode}
-          </span>
+        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--color-text-secondary)">
+          <span className="font-medium text-(--color-accent)">{ticket.ticketCode}</span>
           <span>{ticket.departmentName || "Unassigned"}</span>
-          {showRequester && (
-            <span>{ticket.requesterName || "Requester unavailable"}</span>
-          )}
-          <span>{formatDate(ticket.createdAt)}</span>
+          {showRequester && <span>{ticket.requesterName || "Requester unavailable"}</span>}
+          <span title={formatDate(ticket.createdAt)}>{timeAgo(ticket.createdAt)}</span>
         </p>
       </div>
-
       <StatusBadge status={ticket.status} />
       <span className="hidden text-(--color-text-secondary) sm:block">
-        <Icon name="chevron" className="size-4" />
+        <Icon name="chevron" size={16} />
       </span>
     </button>
   );
 }
 
-function KanbanBoard({
-  tickets,
-  showRequester,
-  onOpen,
-  onCreate,
-}: {
-  tickets: Ticket[];
-  showRequester: boolean;
-  onOpen: (ticket: Ticket) => void;
-  onCreate: () => void;
-}) {
+function KanbanSkeleton() {
+  return (
+    <div className="-mx-3 overflow-x-auto px-3 pb-4 sm:mx-0 sm:px-0">
+      <div className="flex snap-x snap-mandatory items-start gap-4 lg:grid lg:snap-none lg:grid-cols-4">
+        {statusGroups.map((column) => (
+          <section key={column.key} className="flex w-[78vw] max-w-xs min-w-0 shrink-0 snap-start flex-col space-y-3 lg:w-auto lg:max-w-none">
+            <div className={`flex items-center gap-2 rounded-xl px-3 py-2 text-white ${toneStyles[column.tone].bg} opacity-60`}>
+              <span className="flex size-6 items-center justify-center rounded-lg bg-white/20 text-xs font-bold">—</span>
+              <h3 className="flex-1 text-sm font-semibold">{column.title}</h3>
+            </div>
+            <div className="space-y-3">
+              {[1, 2, 3].map((item) => (
+                <div key={item} className="animate-pulse rounded-2xl border border-(--color-border) bg-(--color-surface) p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="h-4 w-16 rounded bg-(--color-surface-secondary)" />
+                    <div className="h-3 w-10 rounded bg-(--color-surface-secondary)" />
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    <div className="h-3.5 w-full rounded bg-(--color-surface-secondary)" />
+                    <div className="h-3.5 w-2/3 rounded bg-(--color-surface-secondary)" />
+                  </div>
+                  <div className="mt-4 flex items-center gap-2">
+                    <div className="size-7 rounded-full bg-(--color-surface-secondary)" />
+                    <div className="h-3 w-20 rounded bg-(--color-surface-secondary)" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TimelineSkeleton() {
+  return (
+    <div className="space-y-4" role="status" aria-label="Loading activity">
+      {[1, 2, 3].map((item) => (
+        <div key={item} className="flex animate-pulse gap-4">
+          <div className="size-7 shrink-0 rounded-full bg-(--color-surface-secondary)" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="h-3.5 w-32 rounded bg-(--color-surface-secondary)" />
+              <div className="h-3 w-16 rounded bg-(--color-surface-secondary)" />
+            </div>
+            <div className="h-3 w-full rounded bg-(--color-surface-secondary)" />
+            <div className="h-3 w-3/4 rounded bg-(--color-surface-secondary)" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function KanbanBoard({ tickets, showRequester, onOpen, onCreate }: { tickets: Ticket[]; showRequester: boolean; onOpen: (ticket: Ticket) => void; onCreate: () => void }) {
   return (
     <div className="-mx-3 overflow-x-auto px-3 pb-4 sm:mx-0 sm:px-0">
       <div className="flex snap-x snap-mandatory items-start gap-4 lg:grid lg:snap-none lg:grid-cols-4">
         {statusGroups.map((column) => {
-          const columnTickets = tickets.filter((ticket) =>
-            column.statuses.includes(ticket.status),
-          );
-
+          const columnTickets = tickets.filter((ticket) => column.statuses.includes(ticket.status));
           return (
-            <section
-              key={column.key}
-              aria-label={`${column.title} tickets`}
-              className="flex w-[78vw] max-w-xs min-w-0 shrink-0 snap-start flex-col space-y-3 lg:w-auto lg:max-w-none"
-            >
-              <ColumnHeader
-                title={column.title}
-                count={columnTickets.length}
-                tone={column.tone}
-                onAdd={column.key === "new" ? onCreate : undefined}
-              />
-
-              <div className="max-h-[calc(100vh-320px)] space-y-3 overflow-y-auto pr-1">
-                {columnTickets.map((ticket) => (
-                  <button
-                    key={ticket.id}
-                    type="button"
-                    onClick={() => onOpen(ticket)}
-                    className={`block w-full p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${cardClass} ${focusRing}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <StatusBadge status={ticket.status} />
-                      <span className="shrink-0 text-[11px] text-(--color-text-secondary)">
-                        {formatDate(ticket.createdAt)}
-                      </span>
-                    </div>
-
-                    <p className="mt-3 line-clamp-2 text-sm leading-5 font-semibold text-(--color-text)">
-                      {ticket.title}
-                    </p>
-
-                    {ticket.description && (
-                      <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-(--color-text-secondary)">
-                        {ticket.description}
-                      </p>
-                    )}
-
-                    <div className="mt-4 flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Avatar name={ticket.requesterName || ""} />
-                        {showRequester && (
-                          <span className="truncate text-xs text-(--color-text-secondary)">
-                            {ticket.requesterName || "Unavailable"}
-                          </span>
-                        )}
+            <section key={column.key} aria-label={`${column.title} tickets`} className="flex w-[78vw] max-w-xs min-w-0 shrink-0 snap-start flex-col space-y-3 lg:w-auto lg:max-w-none">
+              <ColumnHeader title={column.title} count={columnTickets.length} tone={column.tone} onAdd={column.key === "new" ? onCreate : undefined} />
+              <div className="space-y-3">
+                <AnimatePresence>
+                  {columnTickets.map((ticket) => (
+                    <motion.button
+                      key={ticket.id}
+                      layout
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      whileHover={{ y: -3, boxShadow: "var(--shadow-md)" }}
+                      transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                      onClick={() => onOpen(ticket)}
+                      className={`block w-full rounded-2xl border border-(--color-border) bg-(--color-surface) p-4 text-left shadow-(--shadow-xs) ${focusRing}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <StatusBadge status={ticket.status} />
+                        <span className="shrink-0 text-[11px] text-(--color-text-secondary)" title={formatDate(ticket.createdAt)}>{timeAgo(ticket.createdAt)}</span>
                       </div>
-                      <span className="max-w-32 shrink-0 truncate text-xs text-(--color-text-secondary)">
-                        {ticket.departmentName || "Unassigned"}
-                      </span>
-                    </div>
-                  </button>
-                ))}
-
+                      <p className="mt-3 line-clamp-2 text-sm leading-5 font-semibold text-(--color-text)">{ticket.title}</p>
+                      {ticket.description && <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-(--color-text-secondary)">{ticket.description}</p>}
+                      <div className="mt-4 flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Avatar name={ticket.requesterName || ""} />
+                          {showRequester && <span className="truncate text-xs text-(--color-text-secondary)">{ticket.requesterName || "Unavailable"}</span>}
+                        </div>
+                        <span className="max-w-32 shrink-0 truncate text-xs text-(--color-text-secondary)">{ticket.departmentName || "Unassigned"}</span>
+                      </div>
+                    </motion.button>
+                  ))}
+                </AnimatePresence>
                 {columnTickets.length === 0 && (
-                  <p className="rounded-2xl border border-dashed border-(--color-border) px-3 py-8 text-center text-xs text-(--color-text-secondary)">
-                    No tickets
-                  </p>
+                  <p className="rounded-2xl border border-dashed border-(--color-border) px-3 py-8 text-center text-xs text-(--color-text-secondary)">No tickets</p>
                 )}
               </div>
             </section>
@@ -700,83 +557,15 @@ function KanbanBoard({
   );
 }
 
-function Timeline({ events }: { events: TicketLifecycleEvent[] }) {
-  return (
-    <ol className="relative space-y-3 border-l border-(--color-border) pl-4">
-      {events.map((event, index) => {
-        const item = readLifecycleEvent(event, index);
-
-        return (
-          <li key={item.key} className="relative">
-            <span
-              className="absolute top-1.5 -left-6.25 size-2 rounded-full bg-(--color-accent)"
-              aria-hidden="true"
-            />
-            <p className="text-[13px] font-semibold text-(--color-text) capitalize">
-              {item.heading}
-            </p>
-            <p className="mt-0.5 text-xs text-(--color-text-secondary)">
-              {item.dateLabel}
-              {item.actor ? `, by ${item.actor}` : ""}
-            </p>
-            {item.description && (
-              <p className="mt-1 text-xs leading-5 wrap-break-word whitespace-pre-wrap text-(--color-text-secondary)">
-                {item.description}
-              </p>
-            )}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function CommentItem({ comment }: { comment: TicketComment }) {
-  return (
-    <article className="rounded-xl bg-(--color-surface-secondary) p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Avatar name={comment.userName || "User"} />
-          <span className="truncate text-sm font-semibold text-(--color-text)">
-            {comment.userName || "User"}
-          </span>
-          <span className="text-xs text-(--color-text-secondary) capitalize">
-            {String(comment.userRole || "").replaceAll("_", " ")}
-          </span>
-        </div>
-        <time
-          dateTime={comment.createdAt}
-          className="text-xs text-(--color-text-secondary)"
-        >
-          {formatDateTime(comment.createdAt, "Time unavailable")}
-        </time>
-      </div>
-      <p className="mt-2 text-xs leading-5 wrap-break-word whitespace-pre-wrap text-(--color-text-secondary)">
-        {comment.comment}
-      </p>
-    </article>
-  );
-}
-
-function DetailRow({
-  label,
-  icon,
-  children,
-}: {
-  label: string;
-  icon: keyof typeof iconPaths;
-  children: React.ReactNode;
-}) {
+function DetailRow({ label, icon, children }: { label: string; icon: IconName; children: React.ReactNode }) {
   return (
     <div className="flex items-start gap-2.5 py-2.5">
       <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--color-bg) text-(--color-accent)">
-        <Icon name={icon} className="size-4" />
+        <Icon name={icon} size={16} />
       </span>
       <div className="min-w-0 flex-1">
         <dt className="text-xs text-(--color-text-secondary)">{label}</dt>
-        <dd className="mt-0.5 text-sm font-semibold wrap-break-word text-(--color-text)">
-          {children}
-        </dd>
+        <dd className="mt-0.5 text-sm font-semibold wrap-break-word text-(--color-text)">{children}</dd>
       </div>
     </div>
   );
@@ -790,54 +579,45 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
   const [ticketError, setTicketError] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
+  const [ticketOpenedFrom, setTicketOpenedFrom] = useState<string | null>(null);
   const [transferTicketId, setTransferTicketId] = useState<number | null>(null);
-  const [lifecycleEvents, setLifecycleEvents] = useState<
-    TicketLifecycleEvent[]
-  >([]);
+  const [lifecycleEvents, setLifecycleEvents] = useState<TicketLifecycleEvent[]>([]);
   const [loadingLifecycle, setLoadingLifecycle] = useState(false);
-  const [lifecycleError, setLifecycleError] = useState("");
+  const [, setLifecycleError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
   const [ticketView, setTicketView] = useState<"list" | "kanban">("kanban");
 
-  const [assignableEmployees, setAssignableEmployees] = useState<
-    AssignableEmployee[]
-  >([]);
+  const [assignableEmployees, setAssignableEmployees] = useState<AssignableEmployee[]>([]);
   const [loadingEmployees, setLoadingEmployees] = useState(false);
   const [assignmentEmployeeId, setAssignmentEmployeeId] = useState("");
-  const [savingAssignment, setSavingAssignment] = useState(false);
   const [assignmentError, setAssignmentError] = useState("");
+  const [activeAction, setActiveAction] = useState<ActionKey>(null);
 
   const [ticketComments, setTicketComments] = useState<TicketComment[]>([]);
-  const [pendingResolution, setPendingResolution] =
-    useState<TicketResolution | null>(null);
-
+  const [pendingResolution, setPendingResolution] = useState<TicketResolution | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
   const [resolutionDraft, setResolutionDraft] = useState("");
   const [reviewDraft, setReviewDraft] = useState("");
-
   const [loadingWorkflow, setLoadingWorkflow] = useState(false);
-  const [savingWorkflow, setSavingWorkflow] = useState(false);
   const [workflowError, setWorkflowError] = useState("");
 
-  const canManageAssignments =
-    user.role === "master" || user.role === "department_head";
+  const savingWorkflow = activeAction !== null;
+  const canManageAssignments = user.role === "master" || user.role === "department_head";
 
   const loadTickets = useCallback(async () => {
     setLoadingTickets(true);
     setTicketError("");
-
     try {
       const data = await getTickets();
       setTickets(data);
       setHasLoadedOnce(true);
     } catch (error) {
-      setTicketError(
-        error instanceof Error ? error.message : "Unable to load tickets.",
-      );
+      setTicketError(error instanceof Error ? error.message : "Unable to load tickets.");
     } finally {
       setLoadingTickets(false);
     }
@@ -847,16 +627,11 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
     setLoadingLifecycle(true);
     setLifecycleError("");
     setLifecycleEvents([]);
-
     try {
       const data = await getTicketLifecycle(ticketId);
       setLifecycleEvents(data.events);
     } catch (error) {
-      setLifecycleError(
-        error instanceof Error
-          ? error.message
-          : "Unable to load ticket lifecycle.",
-      );
+      setLifecycleError(error instanceof Error ? error.message : "Unable to load ticket lifecycle.");
     } finally {
       setLoadingLifecycle(false);
     }
@@ -865,38 +640,19 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
   async function loadTicketWorkflow(ticketId: number) {
     setLoadingWorkflow(true);
     setWorkflowError("");
-
     try {
       const [commentsResponse, resolutionResponse] = await Promise.all([
-        fetch(`http://localhost:5000/api/tickets/${ticketId}/comments`, {
-          credentials: "include",
-        }),
-        fetch(`http://localhost:5000/api/tickets/${ticketId}/resolution`, {
-          credentials: "include",
-        }),
+        fetch(`http://localhost:5000/api/tickets/${ticketId}/comments`, { credentials: "include" }),
+        fetch(`http://localhost:5000/api/tickets/${ticketId}/resolution`, { credentials: "include" }),
       ]);
-
       const commentsData = await commentsResponse.json();
       const resolutionData = await resolutionResponse.json();
-
-      if (!commentsResponse.ok || !commentsData.success) {
-        throw new Error(commentsData.message || "Unable to load comments.");
-      }
-
-      if (!resolutionResponse.ok || !resolutionData.success) {
-        throw new Error(
-          resolutionData.message || "Unable to load resolution.",
-        );
-      }
-
+      if (!commentsResponse.ok || !commentsData.success) throw new Error(commentsData.message || "Unable to load comments.");
+      if (!resolutionResponse.ok || !resolutionData.success) throw new Error(resolutionData.message || "Unable to load resolution.");
       setTicketComments(commentsData.comments || []);
       setPendingResolution(resolutionData.resolution || null);
     } catch (error) {
-      setWorkflowError(
-        error instanceof Error
-          ? error.message
-          : "Unable to load ticket activity.",
-      );
+      setWorkflowError(error instanceof Error ? error.message : "Unable to load ticket activity.");
     } finally {
       setLoadingWorkflow(false);
     }
@@ -904,58 +660,24 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
 
   const loadAssignableEmployees = useCallback(async () => {
     if (user.role !== "master" && user.role !== "department_head") return;
-
     setLoadingEmployees(true);
     setAssignmentError("");
-
     try {
-      const response = await fetch(
-        "http://localhost:5000/api/employees/assignable",
-        {
-          credentials: "include",
-        },
-      );
+      const response = await fetch("http://localhost:5000/api/employees/assignable", { credentials: "include" });
       const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || "Unable to load employees.");
-      }
-
+      if (!response.ok || !data.success) throw new Error(data.message || "Unable to load employees.");
       const rawEmployees = Array.isArray(data.employees) ? data.employees : [];
-
-      const normalizedEmployees: AssignableEmployee[] = rawEmployees.map(
-        (raw: Record<string, unknown>) => ({
-          id: Number(raw.id),
-          employeeId: String(raw.employeeId ?? raw.employee_id ?? ""),
-          fullName: String(raw.fullName ?? raw.full_name ?? raw.name ?? ""),
-          role: String(raw.role ?? "employee") as AssignableEmployee["role"],
-          departmentId:
-            raw.departmentId == null && raw.department_id == null
-              ? null
-              : Number(raw.departmentId ?? raw.department_id),
-          isActive:
-            raw.isActive === true ||
-            raw.isActive === 1 ||
-            raw.isActive === "1" ||
-            raw.is_active === true ||
-            raw.is_active === 1 ||
-            raw.is_active === "1",
-        }),
-      );
-
-      setAssignableEmployees(
-        normalizedEmployees.filter(
-          (employee) =>
-            Number.isSafeInteger(employee.id) &&
-            employee.id > 0 &&
-            employee.isActive &&
-            employee.role !== "master",
-        ),
-      );
+      const normalizedEmployees: AssignableEmployee[] = rawEmployees.map((raw: Record<string, unknown>) => ({
+        id: Number(raw.id),
+        employeeId: String(raw.employeeId ?? raw.employee_id ?? ""),
+        fullName: String(raw.fullName ?? raw.full_name ?? raw.name ?? ""),
+        role: String(raw.role ?? "employee") as AssignableEmployee["role"],
+        departmentId: raw.departmentId == null && raw.department_id == null ? null : Number(raw.departmentId ?? raw.department_id),
+        isActive: raw.isActive === true || raw.isActive === 1 || raw.isActive === "1" || raw.is_active === true || raw.is_active === 1 || raw.is_active === "1",
+      }));
+      setAssignableEmployees(normalizedEmployees.filter((e) => Number.isSafeInteger(e.id) && e.id > 0 && e.isActive && e.role !== "master"));
     } catch (error) {
-      setAssignmentError(
-        error instanceof Error ? error.message : "Unable to load employees.",
-      );
+      setAssignmentError(error instanceof Error ? error.message : "Unable to load employees.");
     } finally {
       setLoadingEmployees(false);
     }
@@ -964,7 +686,6 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadTickets();
-
     if (user.role === "master" || user.role === "department_head") {
       void loadAssignableEmployees();
     }
@@ -972,86 +693,85 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
 
   useEffect(() => {
     if (!successMessage) return;
-
     const timer = setTimeout(() => setSuccessMessage(""), 4000);
     return () => clearTimeout(timer);
   }, [successMessage]);
 
   const departmentStats = useMemo(() => {
-    const map = new Map<
-      string,
-      { name: string; total: number; open: number; resolved: number }
-    >();
-
-    const activeStatuses = [
-      ...(statusGroups.find((g) => g.key === "new")?.statuses || []),
-      ...(statusGroups.find((g) => g.key === "open")?.statuses || []),
-    ];
-    const resolvedStatuses =
-      statusGroups.find((g) => g.key === "resolved")?.statuses || [];
-
+    const map = new Map<string, { name: string; total: number; open: number; resolved: number }>();
+    const activeStatuses = [...(statusGroups.find((g) => g.key === "new")?.statuses || []), ...(statusGroups.find((g) => g.key === "open")?.statuses || [])];
+    const resolvedStatuses = statusGroups.find((g) => g.key === "resolved")?.statuses || [];
     tickets.forEach((ticket) => {
       const dept = ticket.departmentName || "Unassigned";
-      if (!map.has(dept)) {
-        map.set(dept, { name: dept, total: 0, open: 0, resolved: 0 });
-      }
+      if (!map.has(dept)) map.set(dept, { name: dept, total: 0, open: 0, resolved: 0 });
       const stat = map.get(dept)!;
       stat.total += 1;
-
       if (activeStatuses.includes(ticket.status)) stat.open += 1;
       if (resolvedStatuses.includes(ticket.status)) stat.resolved += 1;
     });
-
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [tickets]);
 
-  const uniqueDepartments = useMemo(() => {
-    return Array.from(
-      new Set(tickets.map((t) => t.departmentName || "Unassigned")),
-    ).sort();
-  }, [tickets]);
+  const uniqueDepartments = useMemo(() => Array.from(new Set(tickets.map((t) => t.departmentName || "Unassigned"))).sort(), [tickets]);
+
+  const attentionCounts = useMemo(() => {
+    const pendingReview = tickets.filter((t) => {
+      const wa = t as TicketWithAssignment;
+      return t.status === "resolution_pending" && wa.requesterUserId === user.id;
+    }).length;
+    const unassigned = tickets.filter((t) => {
+      const wa = t as TicketWithAssignment;
+      return wa.assignedEmployeeId == null && ["open", "assigned", "in_progress", "reopened"].includes(t.status);
+    }).length;
+    const myActive = tickets.filter((t) => {
+      const wa = t as TicketWithAssignment;
+      return wa.assignedEmployeeId === user.id && !["closed", "resolved", "pending_approval", "resolution_submitted", "resolution_pending"].includes(t.status);
+    }).length;
+    return { pendingReview, unassigned, myActive };
+  }, [tickets, user.id]);
 
   const filteredTickets = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const activeGroup = statusGroups.find((group) => group.key === statusFilter);
-
     const matches = tickets.filter((ticket) => {
-      const matchesSearch =
-        !query ||
-        [
-          ticket.ticketCode,
-          ticket.title,
-          ticket.description,
-          ticket.departmentName,
-          ticket.requesterName,
-        ].some((value) => value?.toLowerCase().includes(query));
-
-      const matchesStatus =
-        statusFilter === "all" ||
-        Boolean(activeGroup?.statuses.includes(ticket.status));
-
-      const matchesDepartment =
-        departmentFilter === "all" ||
-        (ticket.departmentName || "Unassigned") === departmentFilter;
-
-      return matchesSearch && matchesStatus && matchesDepartment;
+      const matchesSearch = !query || [ticket.ticketCode, ticket.title, ticket.description, ticket.departmentName, ticket.requesterName].some((value) => value?.toLowerCase().includes(query));
+      const matchesStatus = statusFilter === "all" || Boolean(activeGroup?.statuses.includes(ticket.status));
+      const matchesDepartment = departmentFilter === "all" || (ticket.departmentName || "Unassigned") === departmentFilter;
+      const wa = ticket as TicketWithAssignment;
+      const matchesQuick =
+        quickFilter === "all" ||
+        (quickFilter === "mine" && wa.assignedEmployeeId === user.id) ||
+        (quickFilter === "unassigned" && wa.assignedEmployeeId == null) ||
+        (quickFilter === "review" && wa.requesterUserId === user.id && ticket.status === "resolution_pending");
+      return matchesSearch && matchesStatus && matchesDepartment && matchesQuick;
     });
-
     const time = (ticket: Ticket) => {
       const value = new Date(ticket.createdAt).getTime();
       return Number.isNaN(value) ? 0 : value;
     };
+    return [...matches].sort((a, b) => sortOrder === "newest" ? time(b) - time(a) : time(a) - time(b));
+  }, [tickets, searchQuery, statusFilter, sortOrder, departmentFilter, quickFilter, user.id]);
 
-    return [...matches].sort((a, b) =>
-      sortOrder === "newest" ? time(b) - time(a) : time(a) - time(b),
-    );
-  }, [tickets, searchQuery, statusFilter, sortOrder, departmentFilter]);
-
-  const hasFilters =
-    Boolean(searchQuery.trim()) ||
-    statusFilter !== "all" ||
-    departmentFilter !== "all";
+  const hasFilters = Boolean(searchQuery.trim()) || statusFilter !== "all" || departmentFilter !== "all" || quickFilter !== "all";
   const showRequester = user.role !== "employee";
+
+  function clearAllFilters() {
+    setSearchQuery("");
+    setStatusFilter("all");
+    setDepartmentFilter("all");
+    setQuickFilter("all");
+  }
+
+  function openTicketsWithFilter(filterKey: string) {
+    setStatusFilter(filterKey);
+    setDepartmentFilter("all");
+    setSearchQuery("");
+    setQuickFilter("all");
+    setSelectedTicket(null);
+    setShowCreateForm(false);
+    setActivePage("tickets");
+    setTicketView("list");
+  }
 
   function startCreateTicket() {
     setSuccessMessage("");
@@ -1074,17 +794,26 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
     setWorkflowError("");
     setTicketComments([]);
     setPendingResolution(null);
-
     const assignedId = (ticket as TicketWithAssignment).assignedEmployeeId;
-
     setAssignmentEmployeeId(assignedId ? String(assignedId) : "");
     setSelectedTicket(ticket);
+    if (activePage !== "tickets") {
+      setTicketOpenedFrom(activePage);
+    }
     void loadTicketLifecycle(ticket.id);
     void loadTicketWorkflow(ticket.id);
     setCommentDraft("");
     setResolutionDraft("");
     setReviewDraft("");
     setActivePage("tickets");
+  }
+
+  function handleBackToList() {
+    setSelectedTicket(null);
+    if (ticketOpenedFrom) {
+      setActivePage(ticketOpenedFrom);
+      setTicketOpenedFrom(null);
+    }
   }
 
   function handleTicketCreated() {
@@ -1099,49 +828,28 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
       setAssignmentError("Choose an employee before assigning this ticket.");
       return;
     }
-
-    setSavingAssignment(true);
+    setActiveAction("assign");
     setAssignmentError("");
     setSuccessMessage("");
-
     try {
-      const response = await fetch(
-        `http://localhost:5000/api/tickets/${selectedTicket.id}/assign`,
-        {
-          method: "PATCH",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            employeeId: Number(assignmentEmployeeId),
-          }),
-        },
-      );
-
+      const response = await fetch(`http://localhost:5000/api/tickets/${selectedTicket.id}/assign`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ employeeId: Number(assignmentEmployeeId) }),
+      });
       const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || "Unable to assign this ticket.");
-      }
-
+      if (!response.ok || !data.success) throw new Error(data.message || "Unable to assign this ticket.");
       setSuccessMessage("Ticket assigned successfully.");
       await loadTickets();
-
       setSelectedTicket((current) => {
         if (!current) return current;
-
-        return {
-          ...current,
-          assignedEmployeeId: Number(assignmentEmployeeId),
-        } as Ticket;
+        return { ...current, assignedEmployeeId: Number(assignmentEmployeeId) } as Ticket;
       });
     } catch (error) {
-      setAssignmentError(
-        error instanceof Error
-          ? error.message
-          : "Unable to assign this ticket.",
-      );
+      setAssignmentError(error instanceof Error ? error.message : "Unable to assign this ticket.");
     } finally {
-      setSavingAssignment(false);
+      setActiveAction(null);
     }
   }
 
@@ -1150,104 +858,68 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
     method: "POST" | "PATCH",
     body: Record<string, unknown>,
     successText: string,
+    actionKey: Exclude<ActionKey, null | "assign">,
   ) {
     if (!selectedTicket) return;
-
-    setSavingWorkflow(true);
+    setActiveAction(actionKey);
     setWorkflowError("");
     setSuccessMessage("");
-
     try {
-      const response = await fetch(
-        `http://localhost:5000/api/tickets/${selectedTicket.id}${endpoint}`,
-        {
-          method,
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
-
+      const response = await fetch(`http://localhost:5000/api/tickets/${selectedTicket.id}${endpoint}`, {
+        method,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
       const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || "Unable to update this ticket.");
-      }
-
+      if (!response.ok || !data.success) throw new Error(data.message || "Unable to update this ticket.");
       setSuccessMessage(successText);
 
-      if (endpoint === "/comments") {
-        setCommentDraft("");
-      }
-
+      if (endpoint === "/comments") setCommentDraft("");
       if (endpoint === "/resolution") {
         setResolutionDraft("");
-        setSelectedTicket((current) =>
-          current ? { ...current, status: "resolution_pending" } : current,
-        );
+        setSelectedTicket((current) => current ? { ...current, status: "resolution_pending" } : current);
       }
-
       if (endpoint.includes("/review")) {
         const nextStatus = body.decision === "approved" ? "closed" : "open";
-
         setSelectedTicket((current) =>
-          current
-            ? {
-                ...current,
-                status: nextStatus,
-                assignedEmployeeId:
-                  body.decision === "rejected"
-                    ? null
-                    : (current as TicketWithAssignment).assignedEmployeeId,
-              }
-            : current,
+          current ? { ...current, status: nextStatus, assignedEmployeeId: body.decision === "rejected" ? null : (current as TicketWithAssignment).assignedEmployeeId } : current
         );
-
         setReviewDraft("");
       }
-
-      await Promise.all([
-        loadTicketWorkflow(selectedTicket.id),
-        loadTicketLifecycle(selectedTicket.id),
-        loadTickets(),
-      ]);
+      await Promise.all([loadTicketWorkflow(selectedTicket.id), loadTicketLifecycle(selectedTicket.id), loadTickets()]);
     } catch (error) {
-      setWorkflowError(
-        error instanceof Error
-          ? error.message
-          : "Unable to update this ticket.",
-      );
+      setWorkflowError(error instanceof Error ? error.message : "Unable to update this ticket.");
     } finally {
-      setSavingWorkflow(false);
+      setActiveAction(null);
     }
+  }
+
+  async function handleRejectResolution() {
+    if (!pendingResolution) return;
+    if (!window.confirm("Reject this resolution? The ticket will be reopened.")) return;
+    await handleWorkflowAction(
+      `/resolution/${pendingResolution.id}/review`,
+      "PATCH",
+      { decision: "rejected", reviewComment: reviewDraft.trim() || null },
+      "Resolution rejected.",
+      "review",
+    );
   }
 
   function renderTicketList(items: Ticket[]) {
     if (loadingTickets && !hasLoadedOnce) {
-      return (
-        <LoadingRow className={`justify-center px-4 py-12 ${cardClass}`}>
-          Loading tickets…
-        </LoadingRow>
-      );
+      if (ticketView === "kanban") return <KanbanSkeleton />;
+      return <LoadingRow className={`justify-center px-4 py-16 ${cardClass}`}>Loading tickets…</LoadingRow>;
     }
-
     if (ticketError) {
       return (
-        <div className={`space-y-3 p-5 ${cardClass}`}>
-          <p role="alert" className="text-sm text-(--color-danger-text)">
-            {ticketError}
-          </p>
-          <button
-            type="button"
-            onClick={() => void loadTickets()}
-            className={secondaryButton}
-          >
-            Try again
-          </button>
+        <div className={`space-y-3 p-6 ${cardClass}`}>
+          <p role="alert" className="text-sm text-(--color-danger-text)">{ticketError}</p>
+          <button type="button" onClick={() => void loadTickets()} className={secondaryButton}>Try again</button>
         </div>
       );
     }
-
     if (items.length === 0) {
       return (
         <div className={cardClass}>
@@ -1256,15 +928,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
               title="No matching tickets"
               message="Try a different search or change the filters."
               action={
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setStatusFilter("all");
-                    setDepartmentFilter("all");
-                  }}
-                  className={secondaryButton}
-                >
+                <button type="button" onClick={clearAllFilters} className={secondaryButton}>
                   Clear filters
                 </button>
               }
@@ -1273,41 +937,19 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
             <EmptyState
               title="No tickets yet"
               message="Support requests will show up here once they are created."
-              action={
-                <button
-                  type="button"
-                  onClick={startCreateTicket}
-                  className={primaryButton}
-                >
-                  Create a ticket
-                </button>
-              }
+              action={<button type="button" onClick={startCreateTicket} className={primaryButton}>Create a ticket</button>}
             />
           )}
         </div>
       );
     }
-
     if (ticketView === "kanban") {
-      return (
-        <KanbanBoard
-          tickets={items}
-          showRequester={showRequester}
-          onOpen={openTicketDetails}
-          onCreate={startCreateTicket}
-        />
-      );
+      return <KanbanBoard tickets={items} showRequester={showRequester} onOpen={openTicketDetails} onCreate={startCreateTicket} />;
     }
-
     return (
       <div className={`overflow-hidden ${cardClass}`}>
         {items.map((ticket) => (
-          <TicketRow
-            key={ticket.id}
-            ticket={ticket}
-            showRequester={showRequester}
-            onClick={() => openTicketDetails(ticket)}
-          />
+          <TicketRow key={ticket.id} ticket={ticket} showRequester={showRequester} onClick={() => openTicketDetails(ticket)} />
         ))}
       </div>
     );
@@ -1317,24 +959,16 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
     const assignedId = (ticket as TicketWithAssignment).assignedEmployeeId;
     const assignedEmployee = assignableEmployees.find((e) => e.id === assignedId);
     const assignedName = (ticket as TicketWithAssignment).assignedEmployeeName;
-
     const assignedLabel = assignedName
       ? assignedName
       : assignedEmployee
-        ? `${assignedEmployee.fullName} (${assignedEmployee.employeeId})`
-        : assignedId
-          ? assignedId === user.id
-            ? "You"
-            : `Employee #${assignedId}`
-          : "Not assigned";
+      ? `${assignedEmployee.fullName} (${assignedEmployee.employeeId})`
+      : assignedId
+      ? assignedId === user.id ? "You" : `Employee #${assignedId}`
+      : "Not assigned";
 
-    const canTransfer =
-      user.role === "master" ||
-      (user.role === "employee" && assignedId === user.id);
-
-    const canAssign =
-      canManageAssignments && assignableStatuses.includes(ticket.status);
-
+    const canTransfer = user.role === "master" || (user.role === "employee" && assignedId === user.id);
+    const canAssign = canManageAssignments && assignableStatuses.includes(ticket.status);
     const workflowTicket = ticket as TicketWithAssignment;
     const isAssignedEmployee = user.role === "employee" && assignedId === user.id;
     const isRequester = workflowTicket.requesterUserId === user.id;
@@ -1343,90 +977,77 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
     const canSubmitResolution = isAssignedEmployee && ["assigned", "in_progress"].includes(ticket.status);
     const canReviewResolution = isRequester && ticket.status === "resolution_pending" && pendingResolution?.status === "pending";
 
-    const assignButtonText = savingAssignment
-      ? assignedId ? "Reassigning…" : "Assigning…"
-      : assignedId ? "Reassign" : "Assign";
+    const assignBusy = activeAction === "assign";
+    const commentBusy = activeAction === "comment";
+    const resolutionBusy = activeAction === "resolution";
+    const reviewBusy = activeAction === "review";
+    const assignButtonText = assignBusy ? (assignedId ? "Reassigning…" : "Assigning…") : assignedId ? "Reassign" : "Assign";
 
-    // Combine Timeline Events and Comments into one chronological feed
     const combinedFeed = [
       ...lifecycleEvents.map((e, i) => {
         const item = readLifecycleEvent(e, i);
-        const record = e as Record<string, unknown>;
-        const dateStr = String(
-          record.createdAt || record.created_at || record.eventAt || record.event_at || record.timestamp || ""
-        );
-        return {
-          type: "event" as const,
-          date: new Date(dateStr).getTime() || 0,
-          data: item,
-        };
+        const record = e as unknown as Record<string, unknown>;
+        const dateStr = String(record.createdAt || record.created_at || record.eventAt || record.event_at || record.timestamp || "");
+        return { type: "event" as const, date: new Date(dateStr).getTime() || 0, data: item };
       }),
-      ...ticketComments.map((c) => ({
-        type: "comment" as const,
-        date: new Date(c.createdAt).getTime() || 0,
-        data: c,
-      })),
+      ...ticketComments.map((c) => ({ type: "comment" as const, date: new Date(c.createdAt).getTime() || 0, data: c })),
     ].sort((a, b) => a.date - b.date);
+
+    const backLabel = ticketOpenedFrom && ticketOpenedFrom !== "tickets"
+      ? `Back to ${pageTitles[ticketOpenedFrom] ?? "tickets"}`
+      : "Back to tickets";
 
     return (
       <div className="space-y-4 pb-12">
-        <button
-          type="button"
-          onClick={() => setSelectedTicket(null)}
-          className={`${linkButton} inline-flex items-center gap-2`}
-        >
-          <Icon name="back" className="size-4" />
-          Back to tickets
+        <button type="button" onClick={handleBackToList} className={`${linkButton} inline-flex items-center gap-2 py-1`}>
+          <Icon name="back" size={16} /> {backLabel}
         </button>
 
         {successMessage && <Notice tone="success">{successMessage}</Notice>}
 
-        {/* Compact Header */}
-        <section className="relative overflow-hidden rounded-xl border border-(--color-border) bg-(--color-surface) shadow-sm">
-          <div className="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-violet-500 via-indigo-500 to-sky-500" />
-
+        <section className="relative overflow-hidden rounded-2xl border border-(--color-border) bg-(--color-surface) shadow-(--shadow-sm)">
+          <div className="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-(--brand-400) to-(--brand-600)" />
           <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-6">
             <div className="min-w-0 flex-1">
-              <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm">
-                <span className="rounded-md bg-(--color-accent-soft) px-2 py-0.5 font-bold text-(--color-accent-text)">
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyText(ticket.ticketCode);
+                    if (ok) setSuccessMessage("Ticket code copied.");
+                  }}
+                  title="Click to copy ticket code"
+                  className="rounded-md bg-(--color-accent-soft) px-2 py-0.5 font-bold text-(--color-accent-text) transition hover:bg-(--color-accent-soft)/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-accent)"
+                >
                   {ticket.ticketCode}
-                </span>
-                <span className="text-(--color-text-secondary)">
-                  {formatDate(ticket.createdAt)}
-                </span>
+                </button>
+                <span className="text-(--color-text-secondary)" title={formatDate(ticket.createdAt)}>{timeAgo(ticket.createdAt)}</span>
                 <StatusBadge status={ticket.status} />
                 <span className="text-(--color-text-secondary)">•</span>
                 <span className="font-medium text-(--color-text)">{ticket.departmentName || "Unassigned"}</span>
               </div>
-              <h2 className="truncate text-xl font-bold tracking-tight text-(--color-text) sm:text-2xl">
-                {ticket.title}
-              </h2>
+              <h2 className="display-heading truncate text-3xl text-(--color-text)">{ticket.title}</h2>
             </div>
 
             {canAssign && (
-              <div className="w-full rounded-lg border border-(--color-border) bg-(--color-surface-secondary) p-2 sm:w-auto sm:max-w-sm">
+              <div className="w-full rounded-xl border border-(--color-border) bg-(--color-surface-secondary) p-2 sm:w-auto sm:max-w-sm shadow-inner">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <select
                     value={assignmentEmployeeId}
-                    onChange={(e) => {
-                      setAssignmentEmployeeId(e.target.value);
-                      setAssignmentError("");
-                    }}
-                    disabled={loadingEmployees || savingAssignment}
-                    className="h-8 min-w-0 flex-1 rounded-md border border-(--color-border) bg-(--color-surface) px-2 text-xs text-(--color-text) outline-none focus:border-(--color-accent)"
+                    onChange={(e) => { setAssignmentEmployeeId(e.target.value); setAssignmentError(""); }}
+                    disabled={loadingEmployees || assignBusy}
+                    className="h-8 min-w-0 flex-1 rounded-lg border border-(--color-border) bg-(--color-surface) px-2 text-xs text-(--color-text) outline-none focus:border-(--color-accent)"
                   >
                     <option value="">{loadingEmployees ? "Loading…" : "Select employee"}</option>
                     {assignableEmployees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.fullName} ({emp.employeeId})
-                      </option>
+                      <option key={emp.id} value={emp.id}>{emp.fullName} ({emp.employeeId})</option>
                     ))}
                   </select>
                   <button
                     type="button"
                     onClick={() => void handleAssignTicket()}
-                    disabled={!assignmentEmployeeId || savingAssignment || loadingEmployees || String(assignedId ?? "") === assignmentEmployeeId}
-                    className="inline-flex h-8 shrink-0 items-center justify-center rounded-md bg-(--color-accent) px-3 text-xs font-semibold text-(--color-accent-contrast) transition hover:opacity-90 disabled:opacity-50"
+                    disabled={!assignmentEmployeeId || assignBusy || loadingEmployees || String(assignedId ?? "") === assignmentEmployeeId}
+                    className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg bg-(--color-accent) px-3 text-xs font-semibold text-white transition hover:bg-(--color-accent-hover) disabled:opacity-50"
                   >
                     {assignButtonText}
                   </button>
@@ -1437,93 +1058,65 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
           </div>
         </section>
 
-        {/* 2-Column Layout: Fixed height on desktop with internal scrolling */}
         <div className="grid items-start gap-4 xl:h-[calc(100vh-220px)] xl:min-h-0 xl:grid-cols-[minmax(0,1fr)_340px]">
-          
-          {/* Main Column: Unified Activity Feed */}
           <div className={`flex flex-col xl:h-full xl:min-h-0 ${cardClass}`}>
             <CardHeader
               icon="activity"
               title="Activity Feed"
               subtitle="Timeline and conversation history"
               action={
-                <button
-                  type="button"
-                  onClick={() => {
-                    void loadTicketLifecycle(ticket.id);
-                    void loadTicketWorkflow(ticket.id);
-                  }}
-                  disabled={loadingLifecycle || loadingWorkflow}
-                  className={`${linkButton} shrink-0 text-xs`}
-                >
+                <button type="button" onClick={() => { void loadTicketLifecycle(ticket.id); void loadTicketWorkflow(ticket.id); }} disabled={loadingLifecycle || loadingWorkflow} className={`${linkButton} shrink-0 px-2 py-1 text-xs`}>
                   {loadingLifecycle || loadingWorkflow ? "Refreshing…" : "Refresh"}
                 </button>
               }
             />
-
-            {/* Scrollable Feed Area */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6">
               {workflowError && <Notice tone="error">{workflowError}</Notice>}
-
               {loadingLifecycle || loadingWorkflow ? (
-                <LoadingRow>Loading activity…</LoadingRow>
+                <TimelineSkeleton />
               ) : combinedFeed.length === 0 ? (
                 <p className="py-8 text-center text-sm text-(--color-text-secondary)">No activity yet.</p>
               ) : (
                 <div className="space-y-1">
                   {combinedFeed.map((item, i) => (
                     <div key={i} className="relative flex gap-4">
-                      {/* Connecting Line */}
                       <div className="flex flex-col items-center">
-                        {item.type === "event" ? (
-                           <div className="mt-1.5 size-2.5 shrink-0 rounded-full bg-(--color-text-secondary) ring-4 ring-(--color-surface)" />
-                        ) : (
-                           <Avatar name={(item.data as TicketComment).userName || "User"} />
+                        {item.type === "event" ? (() => {
+                          const itemData = item.data as ReturnType<typeof readLifecycleEvent>;
+                          const kindStyle = eventKindStyles[itemData.kind] ?? eventKindStyles.activity;
+                          return (
+                            <span className={`mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-(--color-surface-secondary) ring-4 ring-(--color-surface) ${kindStyle.tint}`}>
+                              <Icon name={kindStyle.icon} size={14} />
+                            </span>
+                          );
+                        })() : (
+                          <Avatar name={(item.data as TicketComment).userName || "User"} />
                         )}
-                        {i !== combinedFeed.length - 1 && (
-                          <div className="my-1 w-px flex-1 bg-(--color-border)" />
-                        )}
+                        {i !== combinedFeed.length - 1 && <div className="my-1 w-px flex-1 bg-(--color-border)" />}
                       </div>
-
-                      {/* Content */}
                       <div className="min-w-0 flex-1 pb-4">
-                        {item.type === "event" ? (
-                          <div className="pt-0.5">
-                            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              <p className="text-sm font-semibold text-(--color-text) capitalize">
-                                {(item.data as ReturnType<typeof readLifecycleEvent>).heading}
-                              </p>
-                              <span className="text-xs text-(--color-text-secondary)">
-                                {(item.data as ReturnType<typeof readLifecycleEvent>).dateLabel}
-                              </span>
+                        {item.type === "event" ? (() => {
+                          const itemData = item.data as ReturnType<typeof readLifecycleEvent>;
+                          return (
+                            <div className="pt-1">
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <p className="text-sm font-semibold text-(--color-text) capitalize">{itemData.heading}</p>
+                                <span className="text-xs text-(--color-text-secondary)" title={formatDateTime(itemData.timestamp)}>{timeAgo(itemData.timestamp, itemData.dateLabel)}</span>
+                              </div>
+                              {itemData.description && <p className="mt-0.5 text-sm text-(--color-text-secondary)">{itemData.description}</p>}
+                              {itemData.actor && <p className="mt-0.5 text-xs text-(--color-text-secondary)">by {itemData.actor}</p>}
                             </div>
-                            {(item.data as ReturnType<typeof readLifecycleEvent>).description && (
-                              <p className="mt-0.5 text-sm text-(--color-text-secondary)">
-                                {(item.data as ReturnType<typeof readLifecycleEvent>).description}
-                              </p>
-                            )}
-                            {(item.data as ReturnType<typeof readLifecycleEvent>).actor && (
-                              <p className="mt-0.5 text-xs text-(--color-text-secondary)">
-                                by {(item.data as ReturnType<typeof readLifecycleEvent>).actor}
-                              </p>
-                            )}
-                          </div>
-                        ) : (
+                          );
+                        })() : (
                           <div className="pt-1">
                             <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
                               <div className="flex items-baseline gap-2">
-                                <span className="text-sm font-semibold text-(--color-text)">
-                                  {(item.data as TicketComment).userName || "User"}
-                                </span>
-                                <span className="text-[11px] font-medium capitalize text-(--color-text-secondary)">
-                                  {String((item.data as TicketComment).userRole || "").replaceAll("_", " ")}
-                                </span>
+                                <span className="text-sm font-semibold text-(--color-text)">{(item.data as TicketComment).userName || "User"}</span>
+                                <span className="text-[11px] font-medium capitalize text-(--color-text-secondary)">{String((item.data as TicketComment).userRole || "").replaceAll("_", " ")}</span>
                               </div>
-                              <time className="text-xs text-(--color-text-secondary)">
-                                {formatDateTime((item.data as TicketComment).createdAt, "Time unavailable")}
-                              </time>
+                              <time className="text-xs text-(--color-text-secondary)" title={formatDateTime((item.data as TicketComment).createdAt, "Time unavailable")}>{timeAgo((item.data as TicketComment).createdAt)}</time>
                             </div>
-                            <div className="rounded-xl rounded-tl-sm border border-(--color-border) bg-(--color-surface-secondary) px-4 py-2.5 text-sm leading-relaxed text-(--color-text) whitespace-pre-wrap break-words">
+                            <div className="rounded-xl rounded-tl-sm border border-(--color-border) bg-(--color-surface-secondary) px-4 py-2.5 text-sm leading-relaxed text-(--color-text) whitespace-pre-wrap wrap-break-word">
                               {(item.data as TicketComment).comment}
                             </div>
                           </div>
@@ -1533,84 +1126,75 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                   ))}
                 </div>
               )}
-
-              {/* Resolution Box */}
               {pendingResolution && (
                 <div className="mt-6 rounded-xl border border-(--color-warning-text)/20 bg-(--color-warning-bg) p-4">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-sm font-semibold text-(--color-warning-text)">
-                      Submitted resolution
-                    </h4>
+                    <h4 className="text-sm font-semibold text-(--color-warning-text)">Submitted resolution</h4>
                     <StatusBadge status={pendingResolution.status} />
                   </div>
-                  <p className="text-sm leading-relaxed text-(--color-warning-text)">
-                    {pendingResolution.resolutionComment}
-                  </p>
-                  <p className="mt-2 text-xs text-(--color-warning-text)/80">
-                    Submitted by {pendingResolution.submittedByName || "Assigned employee"} on {formatDateTime(pendingResolution.createdAt)}
-                  </p>
+                  <p className="text-sm leading-relaxed text-(--color-warning-text)">{pendingResolution.resolutionComment}</p>
+                  <p className="mt-2 text-xs text-(--color-warning-text)/80">Submitted by {pendingResolution.submittedByName || "Assigned employee"} on {formatDateTime(pendingResolution.createdAt)}</p>
                 </div>
               )}
             </div>
 
-            {/* Forms Footer (Sticky at the bottom) */}
             <div className="shrink-0 border-t border-(--color-border) bg-(--color-surface) p-4 sm:p-5">
               {canComment && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (commentDraft.trim()) {
-                      void handleWorkflowAction("/comments", "POST", { comment: commentDraft.trim() }, "Comment added.");
-                    }
-                  }}
-                  className="flex gap-3"
-                >
+                <form onSubmit={(e) => { e.preventDefault(); if (commentDraft.trim()) void handleWorkflowAction("/comments", "POST", { comment: commentDraft.trim() }, "Comment added.", "comment"); }} className="flex gap-3">
                   <Avatar name={user.name} large />
                   <div className="flex-1">
                     <textarea
                       value={commentDraft}
                       onChange={(e) => setCommentDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                          e.preventDefault();
+                          if (commentDraft.trim() && !savingWorkflow) {
+                            void handleWorkflowAction("/comments", "POST", { comment: commentDraft.trim() }, "Comment added.", "comment");
+                          }
+                        }
+                      }}
                       rows={2}
-                      placeholder="Write a reply…"
+                      placeholder="Write a reply… (Ctrl/⌘ + Enter to send)"
                       disabled={savingWorkflow}
                       className={`${textareaClass} bg-(--color-surface-secondary) border-transparent focus:border-(--color-accent) focus:bg-(--color-surface)`}
                     />
-                    <div className="mt-2 flex justify-end">
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-(--color-text-secondary)">{commentDraft.length} chars</span>
                       <button type="submit" disabled={!commentDraft.trim() || savingWorkflow} className={`${primaryButton} h-9 px-4 text-xs`}>
-                        {savingWorkflow ? "Sending…" : "Post Reply"}
+                        {commentBusy ? "Sending…" : "Post Reply"}
                       </button>
                     </div>
                   </div>
                 </form>
               )}
-
               {canSubmitResolution && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (resolutionDraft.trim().length >= 5) {
-                      void handleWorkflowAction("/resolution", "POST", { resolutionComment: resolutionDraft.trim() }, "Resolution submitted.");
-                    }
-                  }}
-                  className="mt-4 border-t border-(--color-border) pt-4"
-                >
+                <form onSubmit={(e) => { e.preventDefault(); if (resolutionDraft.trim().length >= 5) void handleWorkflowAction("/resolution", "POST", { resolutionComment: resolutionDraft.trim() }, "Resolution submitted.", "resolution"); }} className="mt-4 border-t border-(--color-border) pt-4">
                   <h4 className="mb-2 text-sm font-semibold text-(--color-text)">Submit Resolution</h4>
                   <textarea
                     value={resolutionDraft}
                     onChange={(e) => setResolutionDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                        e.preventDefault();
+                        if (resolutionDraft.trim().length >= 5 && !savingWorkflow) {
+                          void handleWorkflowAction("/resolution", "POST", { resolutionComment: resolutionDraft.trim() }, "Resolution submitted.", "resolution");
+                        }
+                      }
+                    }}
                     rows={2}
-                    placeholder="Describe how the issue was resolved…"
+                    placeholder="Describe how the issue was resolved… (Ctrl/⌘ + Enter to submit)"
                     disabled={savingWorkflow}
                     className={`${textareaClass} bg-(--color-surface-secondary) border-transparent focus:border-(--color-accent) focus:bg-(--color-surface)`}
                   />
-                  <div className="mt-2 flex justify-end">
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-(--color-text-secondary)">{resolutionDraft.trim().length < 5 ? "At least 5 characters" : ""}</span>
                     <button type="submit" disabled={resolutionDraft.trim().length < 5 || savingWorkflow} className={`${primaryButton} h-9 px-4 text-xs`}>
-                      {savingWorkflow ? "Submitting…" : "Submit Resolution"}
+                      {resolutionBusy ? "Submitting…" : "Submit Resolution"}
                     </button>
                   </div>
                 </form>
               )}
-
               {canReviewResolution && pendingResolution && (
                 <div className="mt-4 border-t border-(--color-border) pt-4">
                   <h4 className="mb-2 text-sm font-semibold text-(--color-text)">Review Resolution</h4>
@@ -1619,38 +1203,35 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                     onChange={(e) => setReviewDraft(e.target.value)}
                     rows={2}
                     placeholder="Add a review note (optional)…"
+                    disabled={savingWorkflow}
                     className={`${textareaClass} bg-(--color-surface-secondary) border-transparent focus:border-(--color-accent) focus:bg-(--color-surface)`}
                   />
                   <div className="mt-2 flex gap-2 justify-end">
                     <button
                       type="button"
-                      onClick={() => void handleWorkflowAction(`/resolution/${pendingResolution.id}/review`, "PATCH", { decision: "rejected", reviewComment: reviewDraft.trim() || null }, "Resolution rejected.")}
+                      onClick={() => void handleRejectResolution()}
                       disabled={savingWorkflow}
                       className={`${secondaryButton} h-9 px-4 text-xs`}
                     >
-                      Reject
+                      {reviewBusy ? "Processing…" : "Reject"}
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleWorkflowAction(`/resolution/${pendingResolution.id}/review`, "PATCH", { decision: "approved", reviewComment: reviewDraft.trim() || null }, "Resolution approved.")}
+                      onClick={() => void handleWorkflowAction(`/resolution/${pendingResolution.id}/review`, "PATCH", { decision: "approved", reviewComment: reviewDraft.trim() || null }, "Resolution approved.", "review")}
                       disabled={savingWorkflow}
                       className={`${primaryButton} h-9 px-4 text-xs`}
                     >
-                      Approve & Close
+                      {reviewBusy ? "Processing…" : "Approve & Close"}
                     </button>
                   </div>
                 </div>
               )}
-
               {!canComment && !canSubmitResolution && !canReviewResolution && (
-                <p className="py-2 text-center text-xs text-(--color-text-secondary)">
-                  This ticket is currently closed or pending transfer. You cannot add replies right now.
-                </p>
+                <p className="py-2 text-center text-xs text-(--color-text-secondary)">This ticket is currently closed or pending transfer. You cannot add replies right now.</p>
               )}
             </div>
           </div>
 
-          {/* Sidebar: Details & Actions */}
           <aside className="space-y-4 xl:h-full xl:min-h-0 xl:overflow-y-auto">
             <section className={`overflow-hidden ${cardClass}`}>
               <CardHeader title="Ticket details" />
@@ -1658,31 +1239,24 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                 <DetailRow label="Department" icon="building">{ticket.departmentName || "Unassigned"}</DetailRow>
                 <DetailRow label="Requester" icon="user">{ticket.requesterName || "Not available"}</DetailRow>
                 <DetailRow label="Requester dept" icon="building">{(ticket as TicketWithAssignment).requesterDepartmentName || "—"}</DetailRow>
-                <DetailRow label="Created" icon="calendar">{formatDate(ticket.createdAt)}</DetailRow>
+                <DetailRow label="Created" icon="calendar"><span title={formatDate(ticket.createdAt)}>{timeAgo(ticket.createdAt)}</span></DetailRow>
                 <DetailRow label="Assigned to" icon="arrow">{assignedLabel}</DetailRow>
               </dl>
-              
               <div className="border-t border-(--color-border) bg-(--color-surface-secondary) p-5">
                 <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-(--color-text-secondary)">Description</h4>
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-(--color-text)">
-                  {ticket.description || "No description provided."}
-                </p>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-(--color-text)">{ticket.description || "No description provided."}</p>
               </div>
             </section>
-
             {canTransfer && (
               <section className={`p-5 ${cardClass}`}>
                 <h3 className="mb-1 text-sm font-semibold text-(--color-text)">Actions</h3>
                 <p className="mb-4 text-xs text-(--color-text-secondary)">Move this ticket to another department.</p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setTransferTicketId(ticket.id);
-                    setActivePage("transfers");
-                  }}
+                  onClick={() => { setTransferTicketId(ticket.id); setActivePage("transfers"); }}
                   className={`${secondaryButton} h-9 w-full text-xs`}
                 >
-                  <Icon name="transfer" className="size-4" />
+                  <Icon name="transfer" size={16} />
                   Transfer Ticket
                 </button>
               </section>
@@ -1694,55 +1268,41 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
   }
 
   function renderTicketsPage() {
-    if (selectedTicket) {
-      return renderTicketDetail(selectedTicket);
-    }
+    if (selectedTicket) return renderTicketDetail(selectedTicket);
+    if (showCreateForm) return <CreateTicketForm onSuccess={handleTicketCreated} onCancel={() => setShowCreateForm(false)} />;
 
-    if (showCreateForm) {
-      return (
-        <CreateTicketForm
-          onSuccess={handleTicketCreated}
-          onCancel={() => setShowCreateForm(false)}
-        />
-      );
-    }
+    const title = user.role === "employee" ? "My tickets" : user.role === "department_head" ? "Department tickets" : "All tickets";
 
-    const title =
-      user.role === "employee"
-        ? "My tickets"
-        : user.role === "department_head"
-          ? "Department tickets"
-          : "All tickets";
+    const quickFilterOptions: { key: QuickFilter; label: string }[] = [
+      { key: "all", label: "All" },
+      ...(user.role !== "master" ? [{ key: "mine" as QuickFilter, label: "Assigned to me" }] : []),
+      ...(user.role !== "employee" ? [{ key: "unassigned" as QuickFilter, label: "Unassigned" }] : []),
+      { key: "review", label: "Needs my review" },
+    ];
 
     return (
-      <div className="space-y-5">
+      <div className="space-y-6">
         <PageHeader
           title={title}
           subtitle="Search, filter and track support requests."
           action={
             <div className="flex w-full items-center gap-2 sm:w-auto">
-              <label className="relative block min-w-0 flex-1 sm:w-60 sm:flex-none">
+              <label className="relative block min-w-0 flex-1 sm:w-64 sm:flex-none">
                 <span className="sr-only">Search tickets</span>
                 <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-(--color-text-secondary)">
-                  <SearchIcon />
+                  <Icon name="search" size={16} />
                 </span>
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder="Filter tickets"
-                  className="h-10 w-full rounded-xl border border-(--color-border) bg-(--color-surface) pr-3 pl-9 text-base text-(--color-text) outline-none transition placeholder:text-(--color-text-secondary) focus:border-(--color-accent) sm:text-sm"
+                  className="h-10 w-full rounded-xl border border-(--color-border) bg-(--color-surface) pr-3 pl-9 text-base text-(--color-text) outline-none transition placeholder:text-(--color-text-secondary) focus:border-(--color-accent) sm:text-sm shadow-(--shadow-xs)"
                 />
               </label>
-
-              <button
-                type="button"
-                onClick={startCreateTicket}
-                className={`${primaryButton} shrink-0`}
-              >
-                <PlusIcon />
+              <button type="button" onClick={startCreateTicket} className={`${primaryButton} shrink-0`}>
+                <Icon name="plus" size={16} />
                 <span className="hidden sm:inline">New ticket</span>
-                <span className="sr-only sm:hidden">New ticket</span>
               </button>
             </div>
           }
@@ -1750,16 +1310,30 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
 
         {successMessage && <Notice tone="success">{successMessage}</Notice>}
 
+        <div className="flex flex-wrap gap-2">
+          {quickFilterOptions.map((chip) => {
+            const active = quickFilter === chip.key;
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => setQuickFilter(chip.key)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${focusRing} ${
+                  active
+                    ? "border-(--color-accent) bg-(--color-accent-soft) text-(--color-accent-text)"
+                    : "border-(--color-border) bg-(--color-surface) text-(--color-text-secondary) hover:bg-(--color-surface-secondary) hover:text-(--color-text)"
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-(--color-border)">
           <div role="tablist" aria-label="Ticket view" className="flex gap-5">
-            {(
-              [
-                { id: "kanban", label: "Board" },
-                { id: "list", label: "List" },
-              ] as const
-            ).map((tab) => {
+            {([{ id: "kanban", label: "Board" }, { id: "list", label: "List" }] as const).map((tab) => {
               const active = ticketView === tab.id;
-
               return (
                 <button
                   key={tab.id}
@@ -1767,69 +1341,31 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setTicketView(tab.id)}
-                  className={`-mb-px flex items-center gap-1.5 border-b-2 pb-2.5 text-sm font-medium transition ${focusRing} ${
-                    active
-                      ? "border-(--color-accent) text-(--color-accent)"
-                      : "border-transparent text-(--color-text-secondary) hover:text-(--color-text)"
-                  }`}
+                  className={`-mb-px flex items-center gap-1.5 border-b-2 pb-2.5 text-sm font-medium transition ${focusRing} ${active ? "border-(--color-accent) text-(--color-accent)" : "border-transparent text-(--color-text-secondary) hover:text-(--color-text)"}`}
                 >
                   {tab.label}
                   {active && (
-                    <span className="rounded-full border border-(--color-accent) px-2 py-px text-[11px] font-semibold">
-                      {hasLoadedOnce ? filteredTickets.length : "…"}
-                    </span>
+                    <span className="rounded-full border border-(--color-accent) px-2 py-px text-[11px] font-semibold">{hasLoadedOnce ? filteredTickets.length : "…"}</span>
                   )}
                 </button>
               );
             })}
           </div>
-
           <div className="flex flex-wrap items-center gap-2 pb-2">
             {user.role === "master" && (
-              <select
-                value={departmentFilter}
-                onChange={(event) => setDepartmentFilter(event.target.value)}
-                aria-label="Filter by department"
-                className={compactSelectClass}
-              >
+              <select value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)} aria-label="Filter by department" className={compactSelectClass}>
                 <option value="all">All Departments</option>
-                {uniqueDepartments.map((dept) => (
-                  <option key={dept} value={dept}>
-                    {dept}
-                  </option>
-                ))}
+                {uniqueDepartments.map((dept) => <option key={dept} value={dept}>{dept}</option>)}
               </select>
             )}
-
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              aria-label="Filter by status"
-              className={compactSelectClass}
-            >
-              {statusOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status" className={compactSelectClass}>
+              {statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
-
-            <select
-              value={sortOrder}
-              onChange={(event) => setSortOrder(event.target.value as SortOrder)}
-              aria-label="Sort tickets"
-              className={compactSelectClass}
-            >
+            <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as SortOrder)} aria-label="Sort tickets" className={compactSelectClass}>
               <option value="newest">Newest first</option>
               <option value="oldest">Oldest first</option>
             </select>
-
-            <button
-              type="button"
-              onClick={() => void loadTickets()}
-              disabled={loadingTickets}
-              className={`${linkButton} px-1 text-xs disabled:opacity-50`}
-            >
+            <button type="button" onClick={() => void loadTickets()} disabled={loadingTickets} className={`${linkButton} px-2 py-1 text-xs disabled:opacity-50`}>
               Refresh
             </button>
           </div>
@@ -1841,19 +1377,8 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
   }
 
   function renderOverviewPage() {
-    const ticketLabel =
-      user.role === "master"
-        ? "All tickets"
-        : user.role === "department_head"
-          ? "Department tickets"
-          : "My tickets";
-
-    const groupCounts = statusGroups.map((group) => ({
-      ...group,
-      count: tickets.filter((ticket) => group.statuses.includes(ticket.status))
-        .length,
-    }));
-
+    const ticketLabel = user.role === "master" ? "All tickets" : user.role === "department_head" ? "Department tickets" : "My tickets";
+    const groupCounts = statusGroups.map((group) => ({ ...group, count: tickets.filter((ticket) => group.statuses.includes(ticket.status)).length }));
     const total = tickets.length;
 
     const radius = 42;
@@ -1866,251 +1391,192 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
       return segment;
     });
 
-    const recentTickets = [...tickets]
-      .sort((a, b) => {
-        const dateA = new Date(a.createdAt).getTime();
-        const dateB = new Date(b.createdAt).getTime();
+    const recentTickets = [...tickets].sort((a, b) => {
+      const dateA = new Date(a.createdAt).getTime();
+      const dateB = new Date(b.createdAt).getTime();
+      return (Number.isNaN(dateB) ? 0 : dateB) - (Number.isNaN(dateA) ? 0 : dateA);
+    }).slice(0, 5);
 
-        return (
-          (Number.isNaN(dateB) ? 0 : dateB) - (Number.isNaN(dateA) ? 0 : dateA)
-        );
-      })
-      .slice(0, 5);
+    const countFor = (key: string) => groupCounts.find((group) => group.key === key)?.count ?? 0;
 
-    const countFor = (key: string) =>
-      groupCounts.find((group) => group.key === key)?.count ?? 0;
-
-    const stats: {
-      label: string;
-      value: number;
-      description: string;
-      icon: keyof typeof iconPaths;
-      tone: Tone;
-      showShare: boolean;
-      filterKey: string;
-    }[] = [
-      {
-        label: ticketLabel,
-        value: total,
-        description: "Total support requests",
-        icon: "ticket",
-        tone: "slate",
-        showShare: false,
-        filterKey: "all",
-      },
-      {
-        label: "New",
-        value: countFor("new"),
-        description: "Waiting for assignment",
-        icon: "clock",
-        tone: "indigo",
-        showShare: true,
-        filterKey: "new",
-      },
-      {
-        label: "Open",
-        value: countFor("open"),
-        description: "Currently being handled",
-        icon: "trend",
-        tone: "sky",
-        showShare: true,
-        filterKey: "open",
-      },
-      {
-        label: "Resolved",
-        value: countFor("resolved"),
-        description: "Awaiting final approval",
-        icon: "check",
-        tone: "amber",
-        showShare: true,
-        filterKey: "resolved",
-      },
-      {
-        label: "Closed",
-        value: countFor("closed"),
-        description: "Marked as closed",
-        icon: "check",
-        tone: "emerald",
-        showShare: true,
-        filterKey: "closed",
-      },
+    const stats = [
+      { label: ticketLabel, value: total, description: "Total support requests", icon: "ticket" as IconName, tone: "slate" as Tone, showShare: false, filterKey: "all" },
+      { label: "New", value: countFor("new"), description: "Waiting for assignment", icon: "clock" as IconName, tone: "indigo" as Tone, showShare: true, filterKey: "new" },
+      { label: "Open", value: countFor("open"), description: "Currently being handled", icon: "trend" as IconName, tone: "sky" as Tone, showShare: true, filterKey: "open" },
+      { label: "Resolved", value: countFor("resolved"), description: "Awaiting final approval", icon: "checkCircle" as IconName, tone: "amber" as Tone, showShare: true, filterKey: "resolved" },
+      { label: "Closed", value: countFor("closed"), description: "Marked as closed", icon: "checkCircle" as IconName, tone: "emerald" as Tone, showShare: true, filterKey: "closed" },
     ];
 
-    const welcomeMessage =
-      user.role === "employee"
-        ? "Here's an overview of your support requests."
-        : user.role === "department_head"
-          ? "Here's what's happening in your department."
-          : "Here's what's happening across your helpdesk.";
+    const welcomeMessage = user.role === "employee" ? "Here's an overview of your support requests." : user.role === "department_head" ? "Here's what's happening in your department." : "Here's what's happening across your helpdesk.";
 
-    function openTicketsWithFilter(filterKey: string) {
-      setStatusFilter(filterKey);
-      setDepartmentFilter("all");
-      setSearchQuery("");
-      setSelectedTicket(null);
-      setShowCreateForm(false);
-      setActivePage("tickets");
-      setTicketView("list");
+    const attentionItems: { label: string; count: number; onClick: () => void }[] = [];
+    if (attentionCounts.pendingReview > 0) {
+      attentionItems.push({
+        label: "awaiting your review",
+        count: attentionCounts.pendingReview,
+        onClick: () => {
+          setQuickFilter("review");
+          setStatusFilter("resolved");
+          setDepartmentFilter("all");
+          setSearchQuery("");
+          setSelectedTicket(null);
+          setShowCreateForm(false);
+          setActivePage("tickets");
+          setTicketView("list");
+        },
+      });
+    }
+    if ((user.role === "master" || user.role === "department_head") && attentionCounts.unassigned > 0) {
+      attentionItems.push({
+        label: "unassigned",
+        count: attentionCounts.unassigned,
+        onClick: () => {
+          setQuickFilter("unassigned");
+          setStatusFilter("all");
+          setDepartmentFilter("all");
+          setSearchQuery("");
+          setSelectedTicket(null);
+          setShowCreateForm(false);
+          setActivePage("tickets");
+          setTicketView("list");
+        },
+      });
+    }
+    if (user.role === "employee" && attentionCounts.myActive > 0) {
+      attentionItems.push({
+        label: "active on your queue",
+        count: attentionCounts.myActive,
+        onClick: () => {
+          setQuickFilter("mine");
+          setStatusFilter("all");
+          setDepartmentFilter("all");
+          setSearchQuery("");
+          setSelectedTicket(null);
+          setShowCreateForm(false);
+          setActivePage("tickets");
+          setTicketView("list");
+        },
+      });
     }
 
     return (
       <div className="space-y-6">
-        <section
-          className={`relative overflow-hidden bg-linear-to-br from-(--color-accent-soft) to-(--color-surface) p-5 sm:p-6 ${cardClass}`}
-        >
+        <section className={`relative overflow-hidden bg-linear-to-br from-(--color-accent-soft) to-(--color-surface) p-6 sm:p-8 ${cardClass}`}>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="text-xl font-semibold tracking-tight wrap-break-word text-(--color-text) sm:text-2xl">
-                Welcome back, {user.name}
-              </h2>
-              <p className="mt-1 text-sm text-(--color-text-secondary)">
-                {welcomeMessage}
-              </p>
+              <h2 className="display-heading text-3xl sm:text-4xl text-(--color-text)">Welcome back, {user.name}</h2>
+              <p className="mt-2 text-sm text-(--color-text-secondary)">{welcomeMessage}</p>
             </div>
-
             <div className="flex w-full items-center gap-2 sm:w-auto">
-              <button
-                type="button"
-                onClick={() => void loadTickets()}
-                disabled={loadingTickets}
-                className={`${secondaryButton} flex-1 sm:flex-none`}
-              >
+              <button type="button" onClick={() => void loadTickets()} disabled={loadingTickets} className={`${secondaryButton} flex-1 sm:flex-none`}>
                 {loadingTickets ? "Refreshing…" : "Refresh"}
               </button>
-              <button
-                type="button"
-                onClick={startCreateTicket}
-                className={`${primaryButton} flex-1 sm:flex-none`}
-              >
-                <PlusIcon />
-                New ticket
+              <button type="button" onClick={startCreateTicket} className={`${primaryButton} flex-1 sm:flex-none`}>
+                <Icon name="plus" size={16} /> New ticket
               </button>
             </div>
           </div>
+          {attentionItems.length > 0 && (
+            <div className="mt-5 flex flex-wrap gap-2">
+              {attentionItems.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={item.onClick}
+                  className={`inline-flex items-center gap-2 rounded-full border border-(--color-border) bg-(--color-surface) px-3 py-1.5 text-xs font-medium text-(--color-text) shadow-(--shadow-xs) transition hover:-translate-y-0.5 hover:shadow-(--shadow-sm) ${focusRing}`}
+                >
+                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-(--color-accent) px-1.5 text-[11px] font-bold text-white tabular-nums">
+                    {item.count}
+                  </span>
+                  <span>{item.label}</span>
+                  <Icon name="chevron" size={12} />
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         {ticketError && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--color-border) px-4 py-3"
-          >
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--color-border) px-4 py-3 bg-(--color-surface) shadow-sm">
             <p className="text-sm text-(--color-danger-text)">{ticketError}</p>
-            <button
-              type="button"
-              onClick={() => void loadTickets()}
-              className={linkButton}
-            >
-              Try again
-            </button>
+            <button type="button" onClick={() => void loadTickets()} className={linkButton}>Try again</button>
           </div>
         )}
 
-        <section
+        <motion.section
+          initial="hidden"
+          animate="show"
+          variants={{ hidden: {}, show: { transition: { staggerChildren: 0.05 } } }}
           aria-label="Ticket statistics"
           className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-5"
         >
           {stats.map((stat) => {
             const tone = toneStyles[stat.tone];
-            const share =
-              total > 0 ? Math.round((stat.value / total) * 100) : 0;
-
+            const share = total > 0 ? Math.round((stat.value / total) * 100) : 0;
             return (
-              <button
+              <motion.button
                 key={stat.label}
+                variants={{ hidden: { opacity: 0, y: 15 }, show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } } }}
+                whileHover={{ y: -4, boxShadow: "var(--shadow-md)" }}
+                whileTap={{ scale: 0.98 }}
                 type="button"
                 onClick={() => openTicketsWithFilter(stat.filterKey)}
-                className={`p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${cardClass} ${focusRing}`}
+                className={`group relative overflow-hidden p-5 text-left rounded-2xl border border-(--color-border) bg-(--color-surface) shadow-(--shadow-xs) transition-colors ${focusRing}`}
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="pointer-events-none absolute -top-16 -right-16 size-40 rounded-full bg-(--color-accent) opacity-0 blur-3xl transition-opacity duration-500 group-hover:opacity-[0.08]" />
+                <div className="flex items-start justify-between gap-3 relative">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-(--color-text-secondary)">
-                      {stat.label}
-                    </p>
-                    <p className="mt-2 text-3xl font-bold tracking-tight text-(--color-text) tabular-nums">
-                      {hasLoadedOnce ? stat.value : "—"}
+                    <p className="truncate text-sm font-medium text-(--color-text-secondary)">{stat.label}</p>
+                    <p className="mt-2 text-4xl font-bold tracking-tight text-(--color-text) tabular-nums display-heading">
+                      {hasLoadedOnce ? <AnimatedNumber value={stat.value} /> : "—"}
                     </p>
                   </div>
-                  <span
-                    className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${tone.soft}`}
-                  >
-                    <Icon name={stat.icon} />
+                  <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${tone.soft}`}>
+                    <Icon name={stat.icon} size={20} />
                   </span>
                 </div>
-
-                <p className="mt-3 text-xs text-(--color-text-secondary)">
-                  {stat.description}
-                  {stat.showShare && total > 0 && hasLoadedOnce
-                    ? ` · ${share}%`
-                    : ""}
+                <p className="mt-3 text-xs text-(--color-text-secondary) relative">
+                  {stat.description}{stat.showShare && total > 0 && hasLoadedOnce ? ` · ${share}%` : ""}
                 </p>
-
                 {stat.showShare && (
-                  <div className="mt-3 h-1 overflow-hidden rounded-full bg-(--color-surface-secondary)">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${tone.bg}`}
-                      style={{ width: hasLoadedOnce ? `${share}%` : "0%" }}
-                    />
+                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-(--color-surface-secondary) relative">
+                    <div className={`h-full rounded-full transition-all duration-1000 ease-out ${tone.bg}`} style={{ width: hasLoadedOnce ? `${share}%` : "0%" }} />
                   </div>
                 )}
-              </button>
+              </motion.button>
             );
           })}
-        </section>
+        </motion.section>
 
         {user.role === "master" && departmentStats.length > 0 && (
           <section aria-label="Department breakdown" className="space-y-3">
-            <h3 className="text-sm font-semibold text-(--color-text)">
-              Department Overview
-            </h3>
+            <h3 className="text-sm font-semibold text-(--color-text)">Department Overview</h3>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {departmentStats.map((dept) => (
                 <button
                   key={dept.name}
                   type="button"
-                  onClick={() => {
-                    setDepartmentFilter(dept.name);
-                    setStatusFilter("all");
-                    setSearchQuery("");
-                    setActivePage("tickets");
-                    setTicketView("list");
-                  }}
-                  className={`group flex flex-col p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${cardClass} ${focusRing}`}
+                  onClick={() => { setDepartmentFilter(dept.name); setStatusFilter("all"); setSearchQuery(""); setQuickFilter("all"); setActivePage("tickets"); setTicketView("list"); }}
+                  className={`group flex flex-col p-4 text-left transition-all hover:-translate-y-1 hover:shadow-(--shadow-md) rounded-2xl border border-(--color-border) bg-(--color-surface) shadow-(--shadow-xs) ${focusRing}`}
                 >
                   <div className="flex w-full items-center justify-between">
-                    <span
-                      className="truncate text-sm font-semibold text-(--color-text)"
-                      title={dept.name}
-                    >
-                      {dept.name}
-                    </span>
+                    <span className="truncate text-sm font-semibold text-(--color-text)" title={dept.name}>{dept.name}</span>
                     <span className="flex size-8 items-center justify-center rounded-lg bg-(--color-surface-secondary) text-(--color-text-secondary) transition group-hover:bg-(--color-accent-soft) group-hover:text-(--color-accent)">
-                      <Icon name="building" className="size-4" />
+                      <Icon name="building" size={16} />
                     </span>
                   </div>
                   <div className="mt-4 flex items-center gap-4 text-xs">
                     <div>
-                      <span className="block text-(--color-text-secondary)">
-                        Total
-                      </span>
-                      <span className="text-lg font-bold text-(--color-text)">
-                        {dept.total}
-                      </span>
+                      <span className="block text-(--color-text-secondary)">Total</span>
+                      <span className="text-lg font-bold text-(--color-text)">{dept.total}</span>
                     </div>
                     <div>
-                      <span className="block text-(--color-text-secondary)">
-                        Open
-                      </span>
-                      <span className="text-lg font-bold text-sky-600">
-                        {dept.open}
-                      </span>
+                      <span className="block text-(--color-text-secondary)">Open</span>
+                      <span className="text-lg font-bold text-sky-600">{dept.open}</span>
                     </div>
                     <div>
-                      <span className="block text-(--color-text-secondary)">
-                        Resolved
-                      </span>
-                      <span className="text-lg font-bold text-amber-600">
-                        {dept.resolved}
-                      </span>
+                      <span className="block text-(--color-text-secondary)">Resolved</span>
+                      <span className="text-lg font-bold text-amber-600">{dept.resolved}</span>
                     </div>
                   </div>
                 </button>
@@ -2120,49 +1586,23 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
         )}
 
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,0.8fr)]">
-          <section
-            aria-labelledby="recent-tickets-heading"
-            className={`min-w-0 overflow-hidden ${cardClass}`}
-          >
+          <section aria-labelledby="recent-tickets-heading" className={`min-w-0 overflow-hidden ${cardClass}`}>
             <div className="flex items-center justify-between gap-3 border-b border-(--color-border) px-5 py-4">
               <div className="flex min-w-0 items-center gap-3">
-                <span className={chipClass}>
-                  <Icon name="list" className="size-4.5" />
-                </span>
+                <span className={chipClass}><Icon name="list" size={18} /></span>
                 <div className="min-w-0">
-                  <h3
-                    id="recent-tickets-heading"
-                    className="text-sm font-semibold text-(--color-text)"
-                  >
-                    Recent tickets
-                  </h3>
-                  <p className="mt-0.5 truncate text-xs text-(--color-text-secondary)">
-                    The latest support requests
-                  </p>
+                  <h3 id="recent-tickets-heading" className="text-sm font-semibold text-(--color-text)">Recent tickets</h3>
+                  <p className="mt-0.5 truncate text-xs text-(--color-text-secondary)">The latest support requests</p>
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={openTickets}
-                className={`${linkButton} inline-flex shrink-0 items-center gap-1`}
-              >
-                View all
-                <Icon name="arrow" className="size-4" />
+              <button type="button" onClick={openTickets} className={`${linkButton} inline-flex shrink-0 items-center gap-1`}>
+                View all <Icon name="arrow" size={16} />
               </button>
             </div>
-
             {!hasLoadedOnce ? (
-              <div
-                className="space-y-4 p-5"
-                role="status"
-                aria-label="Loading tickets"
-              >
+              <div className="space-y-4 p-5" role="status" aria-label="Loading tickets">
                 {[1, 2, 3, 4].map((item) => (
-                  <div
-                    key={item}
-                    className="flex animate-pulse items-center gap-3"
-                  >
+                  <div key={item} className="flex animate-pulse items-center gap-3">
                     <div className="size-9 rounded-full bg-(--color-surface-secondary)" />
                     <div className="min-w-0 flex-1 space-y-2">
                       <div className="h-3 w-2/3 rounded bg-(--color-surface-secondary)" />
@@ -2172,116 +1612,57 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
                 ))}
               </div>
             ) : recentTickets.length === 0 ? (
-              <EmptyState
-                title="No tickets yet"
-                message="Once a support request is created, it will appear here."
-                action={
-                  <button
-                    type="button"
-                    onClick={startCreateTicket}
-                    className={primaryButton}
-                  >
-                    <PlusIcon />
-                    Create a ticket
-                  </button>
-                }
-              />
+              <EmptyState title="No tickets yet" message="Once a support request is created, it will appear here." action={<button type="button" onClick={startCreateTicket} className={primaryButton}><Icon name="plus" size={16} />Create a ticket</button>} />
             ) : (
               <div>
                 {recentTickets.map((ticket) => (
-                  <TicketRow
-                    key={ticket.id}
-                    ticket={ticket}
-                    showRequester={showRequester}
-                    onClick={() => openTicketDetails(ticket)}
-                  />
+                  <TicketRow key={ticket.id} ticket={ticket} showRequester={showRequester} onClick={() => openTicketDetails(ticket)} />
                 ))}
               </div>
             )}
           </section>
 
-          <section
-            aria-labelledby="ticket-status-heading"
-            className={`overflow-hidden ${cardClass}`}
-          >
+          <section aria-labelledby="ticket-status-heading" className={`overflow-hidden ${cardClass}`}>
             <div className="border-b border-(--color-border) px-5 py-4">
-              <h3
-                id="ticket-status-heading"
-                className="text-sm font-semibold text-(--color-text)"
-              >
-                Ticket status
-              </h3>
-              <p className="mt-0.5 text-xs text-(--color-text-secondary)">
-                Distribution of current requests
-              </p>
+              <h3 id="ticket-status-heading" className="text-sm font-semibold text-(--color-text)">Ticket status</h3>
+              <p className="mt-0.5 text-xs text-(--color-text-secondary)">Distribution of current requests</p>
             </div>
-
             <div className="space-y-6 p-5">
-              <div
-                className="relative mx-auto size-36"
-                role="img"
-                aria-label={`Ticket status distribution: ${groupCounts
-                  .map((group) => `${group.title} ${group.count}`)
-                  .join(", ")}`}
-              >
+              <div className="relative mx-auto size-36" role="img" aria-label={`Ticket status distribution: ${groupCounts.map((group) => `${group.title} ${group.count}`).join(", ")}`}>
                 <svg viewBox="0 0 100 100" className="size-full -rotate-90">
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r={radius}
-                    fill="none"
-                    strokeWidth="10"
-                    style={{ stroke: "var(--color-surface-secondary)" }}
-                  />
-                  {hasLoadedOnce &&
-                    segments
-                      .filter((segment) => segment.length > 0)
-                      .map((segment) => (
-                        <circle
-                          key={segment.key}
-                          cx="50"
-                          cy="50"
-                          r={radius}
-                          fill="none"
-                          strokeWidth="10"
-                          className={toneStyles[segment.tone].stroke}
-                          strokeDasharray={`${segment.length} ${circumference - segment.length}`}
-                          strokeDashoffset={-segment.offset}
-                        />
-                      ))}
+                  <circle cx="50" cy="50" r={radius} fill="none" strokeWidth="10" style={{ stroke: "var(--color-surface-secondary)" }} />
+                  {hasLoadedOnce && segments.filter((segment) => segment.length > 0).map((segment) => (
+                    <circle
+                      key={segment.key}
+                      cx="50" cy="50" r={radius} fill="none" strokeWidth="10"
+                      className={toneStyles[segment.tone].stroke}
+                      strokeDasharray={`${segment.length} ${circumference - segment.length}`}
+                      strokeDashoffset={-segment.offset}
+                    />
+                  ))}
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-2xl font-bold text-(--color-text) tabular-nums">
-                    {hasLoadedOnce ? total : "—"}
-                  </span>
-                  <span className="text-xs text-(--color-text-secondary)">
-                    Total
-                  </span>
+                  <span className="text-2xl font-bold text-(--color-text) tabular-nums">{hasLoadedOnce ? total : "—"}</span>
+                  <span className="text-xs text-(--color-text-secondary)">Total</span>
                 </div>
               </div>
-
-              <ul className="space-y-3">
+              <ul className="space-y-1">
                 {groupCounts.map((group) => (
-                  <li
-                    key={group.key}
-                    className="flex items-center justify-between gap-3 text-sm"
-                  >
-                    <span className="flex min-w-0 items-center gap-2.5 text-(--color-text)">
-                      <span
-                        className={`size-2.5 shrink-0 rounded-full ${toneStyles[group.tone].dot}`}
-                      />
-                      <span className="truncate">{group.title}</span>
-                    </span>
-                    <span className="flex items-baseline gap-2">
-                      <span className="text-xs text-(--color-text-secondary) tabular-nums">
-                        {hasLoadedOnce && total > 0
-                          ? `${Math.round((group.count / total) * 100)}%`
-                          : ""}
+                  <li key={group.key}>
+                    <button
+                      type="button"
+                      onClick={() => openTicketsWithFilter(group.key)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm transition hover:bg-(--color-surface-secondary) ${focusRing}`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5 text-(--color-text)">
+                        <span className={`size-2.5 shrink-0 rounded-full ${toneStyles[group.tone].dot}`} />
+                        <span className="truncate">{group.title}</span>
                       </span>
-                      <span className="w-6 text-right font-semibold text-(--color-text) tabular-nums">
-                        {hasLoadedOnce ? group.count : "—"}
+                      <span className="flex items-baseline gap-2">
+                        <span className="text-xs text-(--color-text-secondary) tabular-nums">{hasLoadedOnce && total > 0 ? `${Math.round((group.count / total) * 100)}%` : ""}</span>
+                        <span className="w-6 text-right font-semibold text-(--color-text) tabular-nums">{hasLoadedOnce ? group.count : "—"}</span>
                       </span>
-                    </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -2293,60 +1674,61 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
   }
 
   function renderContent() {
+    let content;
     switch (activePage) {
-      case "tickets":
-        return renderTicketsPage();
-
-      case "overview":
-        return renderOverviewPage();
-
-      case "transfers":
-        return (
-          <TicketTransfersPage
-            user={user}
-            initialTicketId={transferTicketId}
-          />
-        );
-
-      case "employees":
-        return <EmployeesPage />;
-
-      case "departments":
-        return <DepartmentsPage />;
-
-      default:
-        return null;
+      case "tickets": content = renderTicketsPage(); break;
+      case "overview": content = renderOverviewPage(); break;
+      case "transfers": content = <TicketTransfersPage user={user} initialTicketId={transferTicketId} />; break;
+      case "employees": content = <EmployeesPage />; break;
+      case "departments": content = <DepartmentsPage />; break;
+      default: content = null;
     }
+
+    return (
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={activePage + (selectedTicket?.id ?? "list") + (showCreateForm ? "create" : "")}
+          initial={{ opacity: 0, y: 12, filter: "blur(4px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          exit={{ opacity: 0, y: -12, filter: "blur(4px)" }}
+          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+          className="h-full"
+        >
+          {content}
+        </motion.div>
+      </AnimatePresence>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-(--color-bg) text-(--color-text) md:flex">
-      <Sidebar
-        role={user.role}
-        activePage={activePage}
-        onNavigate={(page) => {
-          setActivePage(page);
-          setShowCreateForm(false);
-          setSelectedTicket(null);
-          setSuccessMessage("");
-        }}
-      />
-
-      <div className="min-w-0 flex-1">
-        <Topbar
-          user={user}
-          title={pageTitles[activePage] ?? "Overview"}
-          tickets={tickets}
-          loadingTickets={loadingTickets}
-          ticketError={ticketError}
-          onSelectTicket={openTicketDetails}
-          onLogout={onLogout}
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen bg-(--color-bg) text-(--color-text) md:flex">
+        <Sidebar
+          role={user.role}
+          activePage={activePage}
+          onNavigate={(page) => {
+            setActivePage(page);
+            setShowCreateForm(false);
+            setSelectedTicket(null);
+            setSuccessMessage("");
+            setTicketOpenedFrom(null);
+          }}
         />
-
-        <main className="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
-          {renderContent()}
-        </main>
+        <div className="min-w-0 flex-1">
+          <Topbar
+            user={user}
+            title={pageTitles[activePage] ?? "Overview"}
+            tickets={tickets}
+            loadingTickets={loadingTickets}
+            ticketError={ticketError}
+            onSelectTicket={openTicketDetails}
+            onLogout={onLogout}
+          />
+          <main className="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
+            {renderContent()}
+          </main>
+        </div>
       </div>
-    </div>
+    </MotionConfig>
   );
 }

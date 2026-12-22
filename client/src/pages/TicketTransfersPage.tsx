@@ -98,6 +98,7 @@ async function api<T extends { success?: boolean; message?: string }>(
     throw new Error('Cannot reach the server. Check your connection and try again.')
   }
 
+  // eslint-disable-next-line no-useless-assignment
   let data: T | null = null
   try {
     data = (await response.json()) as T
@@ -219,7 +220,7 @@ function Banner({
       role={tone === 'danger' ? 'alert' : 'status'}
       className={`flex items-start justify-between gap-3 rounded-xl p-4 text-sm shadow-sm ${toneClasses}`}
     >
-      <div className="min-w-0 break-words font-medium">{children}</div>
+      <div className="min-w-0 wrap-break-word font-medium">{children}</div>
       {onDismiss && (
         <button
           type="button"
@@ -813,7 +814,7 @@ export default function TicketTransfersPage({
 
                         <div className="mt-5 text-sm">
                           <p className="text-xs font-medium uppercase tracking-wider text-(--color-text-secondary) mb-1.5">Reason</p>
-                          <p className="text-(--color-text) leading-relaxed whitespace-pre-wrap break-words">
+                          <p className="text-(--color-text) leading-relaxed whitespace-pre-wrap wrap-break-word">
                             {request.reason}
                           </p>
                         </div>
@@ -823,7 +824,7 @@ export default function TicketTransfersPage({
                             <p className="text-xs font-medium uppercase tracking-wider text-(--color-text-secondary) mb-1.5">
                               Review note from {request.reviewedByName}
                             </p>
-                            <p className="text-(--color-text) leading-relaxed whitespace-pre-wrap break-words">
+                            <p className="text-(--color-text) leading-relaxed whitespace-pre-wrap wrap-break-word">
                               {request.reviewComment}
                             </p>
                           </div>

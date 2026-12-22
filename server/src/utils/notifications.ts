@@ -1,5 +1,5 @@
-
 import { execute } from './db.js'
+import type { RowDataPacket } from 'mysql2'
 
 interface CreateNotificationInput {
   recipientUserId: number
@@ -26,7 +26,18 @@ export async function createNotification(
       ],
     )
   } catch (error) {
-    // Notification failure must not undo a successful ticket operation.
     console.error('Create notification error:', error)
   }
+}
+
+export async function getMasterUserIds(
+  db: { execute: (query: string, values?: any[]) => Promise<any> },
+  excludeUserId?: number
+): Promise<number[]> {
+  const [rows] = await db.execute(
+    `SELECT id FROM users WHERE role = 'master' AND is_active = 1`
+  )
+  return (rows as RowDataPacket[])
+    .map((r) => Number(r.id))
+    .filter((id) => id !== excludeUserId)
 }

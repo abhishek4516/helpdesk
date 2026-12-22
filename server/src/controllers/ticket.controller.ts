@@ -3,6 +3,7 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import { randomBytes } from 'node:crypto'
 import { pool } from '../config/database.js'
 import { createTicketSchema } from '../validators/ticket.validator.js'
+import { getMasterUserIds } from '../utils/notifications.js'
 
 interface DepartmentRow extends RowDataPacket {
   id: number
@@ -10,6 +11,7 @@ interface DepartmentRow extends RowDataPacket {
   departmentCode: string
   headUserId: number | null
 }
+
 interface TicketRow extends RowDataPacket {
   id: number
   ticketCode: string
@@ -72,15 +74,16 @@ export async function createTicket(
 
     const [departments] = await pool.execute<DepartmentRow[]>(
       `SELECT
-  id,
-  name,
-  department_code AS departmentCode,
-  head_user_id AS headUserId
-FROM departments
-WHERE id = ? AND is_active = 1
-LIMIT 1`,
+        id,
+        name,
+        department_code AS departmentCode,
+        head_user_id AS headUserId
+       FROM departments
+       WHERE id = ? AND is_active = 1
+       LIMIT 1`,
       [departmentId],
     )
+    
     if (departments.length === 0) {
       res.status(400).json({ success: false, message: 'Please select an active department.' })
       return
@@ -93,27 +96,48 @@ LIMIT 1`,
        VALUES (?, ?, ?, ?, ?, 'open')`,
       [ticketCode, title, description, user.id, departmentId],
     )
-const departmentHeadId = departments[0].headUserId
+    
+    const ticketId = result.insertId
+    const departmentHeadId = departments[0].headUserId
 
-if (departmentHeadId && departmentHeadId !== user.id) {
-  await pool.execute(
-    `INSERT INTO notifications
-      (recipient_user_id, ticket_id, notification_type, title, message)
-     VALUES (?, ?, ?, ?, ?)`,
-    [
-      departmentHeadId,
-      result.insertId,
-      'ticket_created',
-      'New ticket received',
-      `${user.name} raised a new ticket: ${title}`,
-    ],
-  )
-}
+    if (departmentHeadId && departmentHeadId !== user.id) {
+      await pool.execute(
+        `INSERT INTO notifications
+          (recipient_user_id, ticket_id, notification_type, title, message)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          departmentHeadId,
+          ticketId,
+          'ticket_created',
+          'New ticket received',
+          `${user.name} raised a new ticket: ${title}`,
+        ],
+      )
+    }
+
+    const masterIds = await getMasterUserIds(pool, user.id)
+    for (const masterId of masterIds) {
+      if (masterId !== departmentHeadId) {
+        await pool.execute(
+          `INSERT INTO notifications
+            (recipient_user_id, ticket_id, notification_type, title, message)
+           VALUES (?, ?, ?, ?, ?)`,
+          [
+            masterId,
+            ticketId,
+            'ticket_created',
+            'New ticket created',
+            `${user.name} created ticket ${ticketCode}: ${title}`,
+          ],
+        )
+      }
+    }
+
     res.status(201).json({
       success: true,
       message: 'Ticket created successfully.',
       ticket: {
-        id: result.insertId,
+        id: ticketId,
         ticketCode,
         title,
         description,
@@ -167,14 +191,14 @@ export async function getTickets(
 
     const params: (string | number)[] = []
 
-    if (user.role === 'master') {
-    } else if (user.role === 'department_head') {
+    if (user.role === 'department_head') {
       sql += ' WHERE d.head_user_id = ?'
       params.push(user.id)
-    } else {
+    } else if (user.role !== 'master') {
       sql += ' WHERE (t.requester_user_id = ? OR t.assigned_employee_id = ?)'
       params.push(user.id, user.id)
     }
+    
     sql += ' ORDER BY t.created_at DESC'
     const [tickets] = await pool.execute<TicketRow[]>(sql, params)
     res.status(200).json({ success: true, tickets })
@@ -183,6 +207,7 @@ export async function getTickets(
     res.status(500).json({ success: false, message: 'Unable to load tickets.' })
   }
 }
+
 export async function assignTicket(
   req: Request,
   res: Response,
@@ -332,6 +357,24 @@ export async function assignTicket(
         )
       }
 
+      const masterIds = await getMasterUserIds(connection, Number(user.id))
+      for (const masterId of masterIds) {
+        if (masterId !== employeeId) {
+          await connection.execute(
+            `INSERT INTO notifications
+               (recipient_user_id, ticket_id, notification_type, title, message)
+             VALUES (?, ?, ?, ?, ?)`,
+            [
+              masterId,
+              ticketId,
+              'ticket_assigned',
+              'Ticket Assigned',
+              `Ticket ${ticket.ticketCode} was assigned to ${employees[0].fullName} by ${user.name}.`,
+            ],
+          )
+        }
+      }
+
       await connection.commit()
     } catch (error) {
       await connection.rollback()
@@ -377,6 +420,7 @@ export async function getTicketLifecycle(
       })
       return
     }
+    
     const [tickets] = await pool.execute<RowDataPacket[]>(
       `SELECT
          t.id,
@@ -438,6 +482,7 @@ export async function getTicketLifecycle(
       })
       return
     }
+    
     const [activityRows] = await pool.execute<RowDataPacket[]>(
       `SELECT
          a.id,
@@ -456,6 +501,7 @@ export async function getTicketLifecycle(
        ORDER BY a.created_at ASC, a.id ASC`,
       [ticketId],
     )
+    
     const [transfers] = await pool.execute<RowDataPacket[]>(
       `SELECT
          tr.id,

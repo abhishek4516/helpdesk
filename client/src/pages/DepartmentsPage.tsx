@@ -88,6 +88,7 @@ export default function DepartmentsPage() {
   }, [])
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
 
@@ -486,7 +487,7 @@ export default function DepartmentsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left text-sm">
+            <table className="w-full min-w-212.5 text-left text-sm">
               <thead
                 style={{
                   backgroundColor: 'var(--color-surface-secondary)',
@@ -553,7 +554,7 @@ export default function DepartmentsPage() {
                                   }))
                                 }
                                 disabled={saving}
-                                className="max-w-[190px] rounded-lg border px-2 py-2 text-xs outline-none"
+                                className="max-w-47.5 rounded-lg border px-2 py-2 text-xs outline-none"
                                 style={surface}
                               >
                                 <option value="">Select head</option>

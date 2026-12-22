@@ -1,7 +1,8 @@
-
 import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
+import CursorTrail from './components/CursorTrail'
 import { getCurrentUser, logout } from './services/authService'
 import type { LoggedInUser } from './types/auth'
 
@@ -15,18 +16,11 @@ function App() {
     async function checkSession() {
       try {
         const currentUser = await getCurrentUser()
-
-        if (active) {
-          setUser(currentUser)
-        }
+        if (active) setUser(currentUser)
       } catch {
-        if (active) {
-          setUser(null)
-        }
+        if (active) setUser(null)
       } finally {
-        if (active) {
-          setCheckingSession(false)
-        }
+        if (active) setCheckingSession(false)
       }
     }
 
@@ -45,21 +39,28 @@ function App() {
     }
   }
 
+  let content: ReactNode
+
   if (checkingSession) {
-    return (
+    content = (
       <main className="flex min-h-screen items-center justify-center bg-slate-100">
         <p className="text-sm font-medium text-slate-500">
           Checking your session...
         </p>
       </main>
     )
+  } else if (user) {
+    content = <DashboardPage user={user} onLogout={handleLogout} />
+  } else {
+    content = <LoginPage onLoginSuccess={setUser} />
   }
 
-  if (user) {
-    return <DashboardPage user={user} onLogout={handleLogout} />
-  }
-
-  return <LoginPage onLoginSuccess={setUser} />
+  return (
+    <>
+      {content}
+      <CursorTrail />
+    </>
+  )
 }
 
-export default App
+export default App ;

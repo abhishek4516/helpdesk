@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import { pool } from '../config/database.js'
+import { getMasterUserIds } from '../utils/notifications.js'
 
 async function canAccessTicket(ticketId: number, user: NonNullable<Request['user']>) {
   const [rows] = await pool.execute<RowDataPacket[]>(
@@ -17,7 +18,6 @@ async function canAccessTicket(ticketId: number, user: NonNullable<Request['user
     (user.role === 'department_head' && ticket.headUserId === user.id)
   return allowed ? ticket : null
 }
-
 
 export async function getPendingTicketResolution(req: Request, res: Response): Promise<void> {
   try {
@@ -76,6 +76,7 @@ export async function addTicketComment(req: Request, res: Response): Promise<voi
     if (['closed', 'transfer_pending', 'resolution_pending'].includes(String(ticket.status).toLowerCase())) {
       res.status(409).json({ success: false, message: 'Comments are disabled while this ticket is closed or awaiting a decision.' }); return
     }
+    
     const connection = await pool.getConnection()
     try {
       await connection.beginTransaction()
@@ -89,6 +90,7 @@ export async function addTicketComment(req: Request, res: Response): Promise<voi
       await connection.commit()
     } catch (error) { await connection.rollback(); throw error }
     finally { connection.release() }
+    
     res.status(201).json({ success: true, message: 'Comment added.' })
   } catch (error) {
     console.error('Add ticket comment error:', error)
@@ -105,6 +107,7 @@ export async function submitTicketResolution(req: Request, res: Response): Promi
     if (!Number.isSafeInteger(ticketId) || ticketId <= 0 || resolutionComment.length < 5 || resolutionComment.length > 10000) {
       res.status(400).json({ success: false, message: 'Provide a resolution of 5–10000 characters.' }); return
     }
+    
     const connection = await pool.getConnection()
     let resolutionId = 0
     try {
@@ -121,19 +124,31 @@ export async function submitTicketResolution(req: Request, res: Response): Promi
       if (!['assigned', 'in_progress'].includes(String(ticket.status).toLowerCase())) {
         await connection.rollback(); res.status(409).json({ success: false, message: 'This ticket cannot accept a resolution right now.' }); return
       }
+      
       const [result] = await connection.execute<ResultSetHeader>(
         `INSERT INTO ticket_resolution_requests (ticket_id, submitted_by_user_id, resolution_comment)
          VALUES (?, ?, ?)`, [ticketId, user.id, resolutionComment],
       )
       resolutionId = result.insertId
+      
       await connection.execute(`UPDATE tickets SET status = 'resolution_pending' WHERE id = ?`, [ticketId])
       await connection.execute(
         `INSERT INTO ticket_activities (ticket_id, actor_user_id, event_type, title, description)
          VALUES (?, ?, 'resolution_submitted', 'Resolution submitted for approval', ?)`, [ticketId, user.id, resolutionComment],
       )
+
+      const masterIds = await getMasterUserIds(connection, Number(user.id))
+      for (const masterId of masterIds) {
+        await connection.execute(
+          `INSERT INTO notifications (recipient_user_id, ticket_id, notification_type, title, message) VALUES (?, ?, ?, ?, ?)`,
+          [masterId, ticketId, 'resolution_submitted', 'Resolution Submitted', `A resolution was submitted for ticket ID ${ticketId}.`]
+        )
+      }
+
       await connection.commit()
     } catch (error) { await connection.rollback(); throw error }
     finally { connection.release() }
+    
     res.status(201).json({ success: true, message: 'Resolution sent to the requester for approval.', resolutionId })
   } catch (error) {
     console.error('Submit resolution error:', error)
@@ -153,12 +168,14 @@ export async function reviewTicketResolution(req: Request, res: Response): Promi
     if (!Number.isSafeInteger(ticketId) || !Number.isSafeInteger(resolutionId) || !['approved', 'rejected'].includes(decision)) {
       res.status(400).json({ success: false, message: 'Invalid resolution review details.' }); return
     }
+    
     await connection.beginTransaction()
     const [tickets] = await connection.execute<RowDataPacket[]>(
       `SELECT id, requester_user_id AS requesterUserId, status FROM tickets WHERE id = ? FOR UPDATE`, [ticketId],
     )
     if (!tickets.length) { await connection.rollback(); res.status(404).json({ success: false, message: 'Ticket not found.' }); return }
     if (tickets[0].requesterUserId !== user.id) { await connection.rollback(); res.status(403).json({ success: false, message: 'Only the original requester can review this resolution.' }); return }
+    
     const [requests] = await connection.execute<RowDataPacket[]>(
       `SELECT id, resolution_comment AS resolutionComment, status FROM ticket_resolution_requests
        WHERE id = ? AND ticket_id = ? FOR UPDATE`, [resolutionId, ticketId],
@@ -166,6 +183,7 @@ export async function reviewTicketResolution(req: Request, res: Response): Promi
     if (!requests.length || requests[0].status !== 'pending' || String(tickets[0].status).toLowerCase() !== 'resolution_pending') {
       await connection.rollback(); res.status(409).json({ success: false, message: 'This resolution is no longer pending.' }); return
     }
+    
     await connection.execute(
       `UPDATE ticket_resolution_requests SET status = ?, reviewed_by_user_id = ?, review_comment = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ?`,
       [decision, user.id, reviewComment, resolutionId],
@@ -180,11 +198,21 @@ export async function reviewTicketResolution(req: Request, res: Response): Promi
         `UPDATE tickets SET status = 'open', assigned_employee_id = NULL, closed_at = NULL, reopen_until = NULL WHERE id = ?`, [ticketId],
       )
     }
+    
     await connection.execute(
       `INSERT INTO ticket_activities (ticket_id, actor_user_id, event_type, title, description, metadata)
        VALUES (?, ?, ?, ?, ?, JSON_OBJECT('resolutionId', ?, 'reviewComment', ?))`,
       [ticketId, user.id, `resolution_${decision}`, decision === 'approved' ? 'Resolution approved — ticket closed' : 'Resolution rejected — returned to department head', reviewComment, resolutionId, reviewComment],
     )
+
+    const masterIds = await getMasterUserIds(connection, Number(user.id))
+    for (const masterId of masterIds) {
+      await connection.execute(
+        `INSERT INTO notifications (recipient_user_id, ticket_id, notification_type, title, message) VALUES (?, ?, ?, ?, ?)`,
+        [masterId, ticketId, `resolution_${decision}`, decision === 'approved' ? 'Ticket Resolved' : 'Resolution Rejected', `Ticket ID ${ticketId} resolution was ${decision} by ${user.name}.`]
+      )
+    }
+
     await connection.commit()
     res.json({ success: true, message: decision === 'approved' ? 'Resolution approved. Ticket closed.' : 'Resolution rejected. Ticket returned to the department head.' })
   } catch (error) {
@@ -201,6 +229,7 @@ export async function reopenTicket(req: Request, res: Response): Promise<void> {
     const ticketId = Number(req.params.id)
     if (!user) { res.status(401).json({ success: false, message: 'Please log in.' }); return }
     if (!Number.isSafeInteger(ticketId) || ticketId <= 0) { res.status(400).json({ success: false, message: 'Invalid ticket ID.' }); return }
+    
     await connection.beginTransaction()
     const [tickets] = await connection.execute<RowDataPacket[]>(
       `SELECT id, requester_user_id AS requesterUserId, status, reopen_until AS reopenUntil
@@ -212,6 +241,7 @@ export async function reopenTicket(req: Request, res: Response): Promise<void> {
     if (String(ticket.status).toLowerCase() !== 'closed' || !ticket.reopenUntil || new Date(ticket.reopenUntil).getTime() < Date.now()) {
       await connection.rollback(); res.status(409).json({ success: false, message: 'This ticket is outside the 7-day reopening window.' }); return
     }
+    
     await connection.execute(
       `UPDATE tickets SET status = 'open', assigned_employee_id = NULL, closed_at = NULL, reopen_until = NULL WHERE id = ?`, [ticketId],
     )
@@ -239,6 +269,7 @@ export async function changeTicketPriority(req: Request, res: Response): Promise
       res.status(400).json({ success: false, message: 'Provide a valid ticket ID and priority.' }); return
     }
     if (!['master', 'department_head'].includes(user.role)) { res.status(403).json({ success: false, message: 'Only a department head or master can change priority.' }); return }
+    
     await connection.beginTransaction()
     const [tickets] = await connection.execute<RowDataPacket[]>(
       `SELECT t.id, t.priority, d.head_user_id AS headUserId
@@ -250,6 +281,7 @@ export async function changeTicketPriority(req: Request, res: Response): Promise
     }
     const previousPriority = tickets[0].priority
     if (previousPriority === priority) { await connection.rollback(); res.json({ success: true, message: 'Priority is unchanged.' }); return }
+    
     await connection.execute(`UPDATE tickets SET priority = ? WHERE id = ?`, [priority, ticketId])
     await connection.execute(
       `INSERT INTO ticket_activities (ticket_id, actor_user_id, event_type, title, description, metadata)

@@ -75,11 +75,7 @@ export default function CursorTrail({
     let visible = false
     let lastFrame = performance.now()
 
-    /**
-     * Add a sample, filling in evenly-spaced intermediate samples if the
-     * cursor jumped a long way between events. This is what removes the
-     * "jagged long chord" look during fast movement.
-     */
+    
     const pushPoint = (x: number, y: number, time: number) => {
       const last = points[points.length - 1]
 
@@ -88,7 +84,7 @@ export default function CursorTrail({
         const dy = y - last.y
         const dist = Math.hypot(dx, dy)
 
-        // Too close to the last sample: skip (throttles to ~MIN_SPACING density).
+        
         if (dist < MIN_SPACING) return
 
         const steps = Math.min(Math.ceil(dist / MIN_SPACING), 128)
